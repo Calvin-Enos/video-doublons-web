@@ -45,6 +45,11 @@ def _cle(d, categorie_fn, ranger_fn):
     cat = categorie_fn(d)
     if getattr(d, "diff", "") == "copie exacte" and not getattr(d, "extrait", False):
         cat = "copie exacte"
+    # La référence d'un extrait dépend de l'ordre des relations, lui-même parallèle :
+    # on compare les gardiens, pas le représentant choisi.
+    if getattr(d, "extrait", False):
+        gardiens = tuple(sorted(str(g.chemin) for g in (getattr(d, "gardiens", None) or [d.ref])))
+        return (str(d.video.chemin), gardiens, cat, bool(ranger_fn(d)), d.prudence, d.diff)
     return (str(d.video.chemin), str(d.ref.chemin), cat, bool(ranger_fn(d)), d.prudence, d.diff)
 
 

@@ -10,6 +10,8 @@ from typing import Any, Callable, Dict, List, Optional
 from video_doublons import AnalyseAnnulee, Annulation, Moteur, OptionsAnalyse
 from video_doublons.modeles import JournalRangement, Progression, ResultatAnalyse, ResultatComparaison
 
+from .miniatures import CacheMedias, videos_du_resultat
+
 
 @dataclass
 class Job:
@@ -50,8 +52,11 @@ class Job:
 
 
 class MagasinJobs:
-    def __init__(self, moteur: Moteur) -> None:
+    def __init__(self, moteur: Moteur, cache_medias: Optional[CacheMedias] = None,
+                 parallele_miniatures: int = 2) -> None:
         self.moteur = moteur
+        self.cache_medias = cache_medias
+        self.parallele_miniatures = parallele_miniatures
         self._jobs: Dict[str, Job] = {}
         self._verrou = threading.Lock()
 
@@ -113,6 +118,11 @@ class MagasinJobs:
                 job.statut = "annule"
                 job.publier({"type": "statut", "donnees": {"statut": "annule"}})
                 return
+            self._generer_miniatures(job)
+            if job.annulation.est_annulee():
+                job.statut = "annule"
+                job.publier({"type": "statut", "donnees": {"statut": "annule"}})
+                return
             job.statut = "termine"
             job.publier({"type": "statut", "donnees": {"statut": "termine"}})
         except AnalyseAnnulee:
@@ -122,3 +132,25 @@ class MagasinJobs:
             job.statut = "erreur"
             job.erreur = str(exc)
             job.publier({"type": "statut", "donnees": {"statut": "erreur", "erreur": job.erreur}})
+
+    def _generer_miniatures(self, job: Job) -> None:
+        if not self.cache_medias or job.resultat is None:
+            return
+        videos = videos_du_resultat(job.resultat)
+
+        def progression(actuel: int, total: int, fichier: str) -> None:
+            job.publier({"type": "progression", "donnees": {
+                "etape": "miniatures",
+                "actuel": actuel,
+                "total": total,
+                "fichier": fichier,
+                "message": "",
+                "pourcent": (100.0 * actuel / total) if total else 100.0,
+            }})
+
+        self.cache_medias.generer_lot(
+            videos,
+            parallele=self.parallele_miniatures,
+            progression=progression,
+            annule=job.annulation.est_annulee,
+        )

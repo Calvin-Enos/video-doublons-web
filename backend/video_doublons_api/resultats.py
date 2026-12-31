@@ -6,7 +6,10 @@ from typing import Any, Dict, List, Optional, Sequence
 
 from video_doublons.modeles import ResultatAnalyse, ResultatComparaison
 
+from urllib.parse import quote
+
 from .chemins import chemin_lisible
+from .miniatures import liens_media
 
 
 def _enrichir_video(video: Dict[str, Any]) -> Dict[str, Any]:
@@ -15,7 +18,8 @@ def _enrichir_video(video: Dict[str, Any]) -> Dict[str, Any]:
     out["chemin"] = lisible["chemin"]
     out["dossier"] = lisible["dossier"]
     out["nom"] = video.get("nom") or lisible["nom"]
-    out["flux"] = f"/api/videos/flux?chemin={lisible['chemin']}"
+    out["flux"] = f"/api/videos/flux?chemin={quote(lisible['chemin'], safe='')}"
+    out.update(liens_media(lisible["chemin"]))
     return out
 
 
