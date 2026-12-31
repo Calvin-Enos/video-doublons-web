@@ -13,6 +13,26 @@ Deux façons de lancer le dashboard. Docker est recommandé : l’image contient
 
 Les ports sont différents pour pouvoir lancer les deux en même temps : **8080 avec Docker**, **8000 sans Docker**.
 
+## Choisir les dossiers analysés
+
+L’application n’analyse que les dossiers autorisés.
+
+**Sans Docker.** L’appli voit tous les disques Windows, mais seulement les dossiers déclarés dans `VIDEO_DOUBLONS_RACINES`. Plusieurs racines se séparent par `;`. Par défaut, seul `./videos` est autorisé.
+
+```bat
+set "VIDEO_DOUBLONS_RACINES=F:\MES Dossiers;D:\Videos"
+run.bat
+```
+
+**Avec Docker.** Le conteneur ne voit pas les lecteurs Windows. `VIDEO_DOUBLONS_VIDEOS` indique quel dossier Windows partager. Dans l’appli, ce dossier s’appelle `/videos` : saisir `/videos/...`, pas `F:\...`. `VIDEO_DOUBLONS_VIDEOS` ne sert à rien sans Docker.
+
+| | Sans Docker | Avec Docker |
+|---|---|---|
+| Ce que l’appli voit | Les disques Windows | Seulement le dossier partagé |
+| Réglage | `VIDEO_DOUBLONS_RACINES` | `VIDEO_DOUBLONS_VIDEOS` |
+| Chemin à saisir | `D:\Videos` | `/videos` |
+| Par défaut | `./videos` | `./videos` monté sur `/videos` |
+
 ## Docker
 
 ### Windows
@@ -116,12 +136,7 @@ Le script essaie `py -3.12`, `py -3.11`, `py -3.13`, `py -3.10`, puis `python`, 
 run.bat
 ```
 
-Pour un autre dossier de vidéos :
-
-```bat
-set "VIDEO_DOUBLONS_RACINES=D:\Videos"
-run.bat
-```
+Pour autoriser d’autres dossiers, voir « Choisir les dossiers analysés ».
 
 3. Ouvrir http://127.0.0.1:8000
 
@@ -140,11 +155,17 @@ Ouvrir http://127.0.0.1:8000
 ## Utilisation
 
 1. **Analyser** un dossier autorisé, ou comparer deux dossiers A/B. La progression s’affiche, et l’analyse peut être annulée.
-2. **Importer** des vidéos depuis l’onglet dédié : fichiers, dossier, ou URL directe. Les fichiers arrivent dans `<racine>/imports/AAAA-MM-JJ/`.
+2. **Importer** seulement ce qui n’est pas déjà sur un disque accessible. Voir « Importer des vidéos ».
 3. **Ranger** les doublons. La simulation montre les déplacements avant confirmation. Tout va dans un seul `_doublons` à la racine analysée, en gardant l’arborescence. Exemple : `Saison 2024\lot 01\copie.mp4` devient `_doublons\Saison 2024\lot 01\copie.mp4`.
 4. **Annuler** le dernier rangement depuis le dashboard. Chaque fichier reprend son chemin d’origine.
 
 Les analyses ignorent tout dossier nommé `_doublons`.
+
+## Importer des vidéos
+
+L’import par URL sert uniquement à télécharger une vidéo depuis Internet, en `http` ou `https`.
+
+Si les vidéos sont déjà sur un disque, n’importez rien : saisissez le chemin du dossier à analyser. Vous pouvez aussi glisser des fichiers dans la zone d’import. Ils sont alors copiés dans `imports/AAAA-MM-JJ`.
 
 ![Accueil du dashboard](docs/captures/dashboard_accueil.png)
 
@@ -171,7 +192,7 @@ Les analyses ignorent tout dossier nommé `_doublons`.
 | `VIDEO_DOUBLONS_IMPORT_REDIRECTIONS` | Nombre maximal de redirections d’une URL |
 | `VIDEO_DOUBLONS_IMPORT_URL_PRIVEES` | `1` pour autoriser localhost et les IP privées |
 
-Dans Docker, `VIDEO_DOUBLONS_RACINES` vaut `/videos`. L’API refuse tout chemin hors des racines.
+Dans Docker, le dossier partagé apparaît sous `/videos`.
 
 ## Dépannage
 
@@ -192,6 +213,8 @@ Dans Docker, `VIDEO_DOUBLONS_RACINES` vaut `/videos`. L’API refuse tout chemin
 **Le rangement Docker sous Windows.** Ne pas régler `PUID`/`PGID` pour un dossier Windows. Si `chown` est refusé sur le montage, le journal du conteneur l’indique et le service continue.
 
 **`ffmpeg` introuvable hors Docker.** Le dashboard démarre quand même. Installer ffmpeg, puis rouvrir le terminal pour analyser et générer les miniatures.
+
+**« chemin hors des racines autorisées ».** Le dossier demandé n’est pas sous une racine autorisée. Sans Docker, ajoutez-le à `VIDEO_DOUBLONS_RACINES`, puis relancez `run.bat`. Avec Docker, saisissez un chemin sous `/videos`, et vérifiez que `VIDEO_DOUBLONS_VIDEOS` pointe vers le bon dossier Windows.
 
 **Le dashboard est vide.** Vérifier la racine : `VIDEO_DOUBLONS_RACINES` sans Docker, `VIDEO_DOUBLONS_VIDEOS` avec Docker.
 
