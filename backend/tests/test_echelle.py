@@ -31,6 +31,7 @@ def test_demo_echelle_et_chemins_windows():
     data = resultat_demo()
     assert data["stats"]["nb_videos"] >= 1000
     assert len(data["groupes"][0]["membres"]) == 12
+    assert data["stats"]["nb_groupes"] >= 9
     assert data["groupes"][0]["reference"]["chemin"].startswith("D:\\")
     assert "\\" in data["videos"][-1]["chemin"]
 

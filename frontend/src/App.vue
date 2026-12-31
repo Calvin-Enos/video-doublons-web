@@ -38,6 +38,7 @@ const dossierA = ref("");
 const dossierB = ref("");
 const internes = ref(false);
 const filtreStatut = ref("tous");
+const groupeActif = ref(1);
 const jobId = ref("");
 const statut = ref("");
 const chargement = ref(false);
@@ -278,8 +279,8 @@ onMounted(async () => {
       <header class="border-b bg-card">
         <div class="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-4">
           <div>
-            <p class="text-sm text-sky-800 dark:text-sky-200">Doublons vidéo</p>
-            <h1 class="text-2xl font-semibold">Tableau de bord</h1>
+            <p class="sur-titre">01 / Analyse</p>
+            <h1 class="text-[28px] font-[650]">Tableau de bord</h1>
           </div>
           <Button variant="outline" size="icon" :aria-label="sombre ? 'Mode clair' : 'Mode sombre'" @click="basculerTheme">
             <Sun v-if="sombre" />
@@ -292,7 +293,7 @@ onMounted(async () => {
         <motion.div :initial="{ opacity: 0, y: 8 }" :animate="{ opacity: 1, y: 0 }">
           <Card>
             <CardHeader>
-              <CardTitle class="text-sky-800 dark:text-sky-200">Lancer une analyse</CardTitle>
+              <CardTitle class="text-[var(--ink)] dark:text-[var(--ivory)]">Lancer une analyse</CardTitle>
             </CardHeader>
             <CardContent class="space-y-3">
               <Tabs v-model="mode">
@@ -333,7 +334,7 @@ onMounted(async () => {
 
         <Card v-if="!resultat && !chargement">
           <CardContent class="flex flex-col items-center gap-3 py-12 text-center">
-            <FolderOpen class="size-10 text-sky-800" />
+            <FolderOpen class="size-10 text-[var(--ink)]" />
             <h2 class="text-lg font-medium">Aucune analyse pour le moment</h2>
             <p class="max-w-md text-sm text-muted-foreground">Indique un dossier autorisé, puis lance l’analyse. Chaque groupe montrera la vidéo conservée, puis ses doublons.</p>
             <Button v-if="derniere" variant="outline" @click="reprendreDerniere">Revoir la dernière analyse</Button>
@@ -343,28 +344,28 @@ onMounted(async () => {
         <section v-if="resultat" class="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <Card>
             <CardHeader class="flex flex-row items-center justify-between py-3">
-              <CardTitle class="text-sm text-sky-800 dark:text-sky-200">Vidéos analysées</CardTitle>
-              <Film class="size-4 text-sky-800" />
+              <CardTitle class="text-sm text-[var(--ink)] dark:text-[var(--ivory)]">Vidéos analysées</CardTitle>
+              <Film class="size-4 text-[var(--ink)]" />
             </CardHeader>
             <CardContent class="pb-4"><p class="text-2xl font-semibold">{{ resultat.stats.nb_videos }}</p></CardContent>
           </Card>
-          <Card>
+          <Card class="border border-[var(--ink)] bg-[var(--apricot)] shadow-none">
             <CardHeader class="flex flex-row items-center justify-between py-3">
-              <CardTitle class="text-sm text-sky-800 dark:text-sky-200">Groupes</CardTitle>
-              <Layers class="size-4 text-sky-800" />
+              <CardTitle class="text-sm text-[var(--ink)]">Groupes</CardTitle>
+              <Layers class="size-4 text-[var(--ink)]" />
             </CardHeader>
             <CardContent class="pb-4"><p class="text-2xl font-semibold">{{ resultat.stats.nb_groupes }}</p></CardContent>
           </Card>
-          <Card>
+          <Card class="border border-[var(--ink)] bg-[var(--amber)] shadow-none">
             <CardHeader class="flex flex-row items-center justify-between py-3">
-              <CardTitle class="text-sm text-sky-800 dark:text-sky-200">Espace récupérable</CardTitle>
-              <HardDrive class="size-4 text-sky-800" />
+              <CardTitle class="text-sm text-[var(--ink)]">Espace récupérable</CardTitle>
+              <HardDrive class="size-4 text-[var(--ink)]" />
             </CardHeader>
             <CardContent class="pb-4"><p class="text-2xl font-semibold">{{ formaterTaille(resultat.stats.espace_recuperable) }}</p></CardContent>
           </Card>
         </section>
         <Card v-if="resultat">
-            <CardHeader class="py-3"><CardTitle class="text-sm text-sky-800 dark:text-sky-200">{{ resultat.groupes_traites || 0 }} / {{ resultat.groupes_total || resultat.stats.nb_groupes }} groupes traités</CardTitle></CardHeader>
+            <CardHeader class="py-3"><CardTitle class="text-sm text-[var(--ink)] dark:text-[var(--ivory)]">{{ resultat.groupes_traites || 0 }} / {{ resultat.groupes_total || resultat.stats.nb_groupes }} groupes traités</CardTitle></CardHeader>
           <CardContent><GraphiqueCategories :donnees="resultat.stats.par_categorie" :sombre="sombre" /></CardContent>
         </Card>
 
@@ -420,13 +421,27 @@ onMounted(async () => {
             </div>
             <div class="flex flex-wrap gap-2">
               <Button @click="preparerRangement()">Ranger les doublons ({{ nbARanger }})</Button>
-              <Button variant="outline" @click="exporterRapport">Exporter</Button>
+              <Button variant="outline" @click="exporterRapport">Exporter en CSV</Button>
               <Button v-if="rangementFait" variant="destructive" @click="annulerRangement">Annuler le rangement</Button>
             </div>
           </div>
 
-          <div v-if="vue === 'galerie'" class="space-y-4">
-            <Card v-for="groupe in groupesVisibles" :key="groupe.conserve.chemin" class="shadow-sm">
+          <div v-if="vue === 'galerie'" class="grid gap-4 lg:grid-cols-[280px_1fr]">
+            <aside class="max-h-[70vh] overflow-auto border border-[var(--ink)] bg-[var(--ivory)] p-2 dark:bg-[var(--ink)]">
+              <p class="sur-titre mb-2">02 / Groupes</p>
+              <button
+                v-for="groupe in groupesVisibles"
+                :key="groupe.conserve.chemin"
+                type="button"
+                class="mb-1 block w-full border border-[var(--ink)] px-2 py-2 text-left text-sm"
+                :class="groupeActif === groupe.numero ? 'bg-[var(--amber)] text-[var(--ink)]' : ''"
+                @click="groupeActif = groupe.numero"
+              >
+                Groupe {{ groupe.numero }} · {{ pluriel(groupe.lignes.length, "vidéo") }} · {{ formaterTaille(groupe.recuperable) }}
+              </button>
+            </aside>
+            <div class="space-y-4">
+            <Card v-for="groupe in groupesVisibles.filter((g) => g.numero === groupeActif || !groupeActif)" :key="groupe.conserve.chemin" class="border border-[var(--ink)] shadow-none">
               <CardHeader>
                 <CardTitle class="text-base">
                   Groupe {{ groupe.numero }} · {{ pluriel(groupe.lignes.length, "vidéo") }} · {{ formaterTaille(groupe.recuperable) }} récupérables
@@ -469,13 +484,14 @@ onMounted(async () => {
                 </article>
               </CardContent>
             </Card>
+            </div>
           </div>
           <TableauVideos v-else ref="tableau" :lignes="lignesVisibles" @selection="selection = $event" @ranger="preparerRangement(selection)" />
         </section>
 
         <Card v-if="comparaison">
           <CardHeader>
-            <CardTitle class="flex items-center gap-2 text-sky-800 dark:text-sky-200"><Clapperboard class="size-4" /> Comparaison côte à côte</CardTitle>
+            <CardTitle class="flex items-center gap-2 text-[var(--ink)] dark:text-[var(--ivory)]"><Clapperboard class="size-4" /> Comparaison côte à côte</CardTitle>
           </CardHeader>
           <CardContent class="grid gap-4 md:grid-cols-2">
             <div class="flex flex-col gap-2">

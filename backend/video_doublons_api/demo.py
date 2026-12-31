@@ -48,8 +48,6 @@ def resultat_demo() -> Dict[str, Any]:
             "raison": "son, images clés, durée",
         })
     videos: List[Dict[str, Any]] = list(membres)
-    for i in range(988):
-        videos.append(_video(racine + rf"\Uniques\clip unique {i:04d}.mp4", 400_000 + i, 640, 360, 6))
     groupe = {
         "reference": original,
         "membres": membres,
@@ -57,12 +55,29 @@ def resultat_demo() -> Dict[str, Any]:
         "statut": "À traiter",
         "espace_recuperable": sum(c["video"]["taille"] for c in copies),
     }
+    groupes = [groupe]
+    for g in range(8):
+        garde = _video(racine + rf"\Series\groupe {g:02d}\original.mp4", 900_000, 1280, 720, 9)
+        copie = _video(racine + rf"\Series\groupe {g:02d}\copie.mp4", 700_000, 854, 480, 9)
+        videos.extend([garde, copie])
+        groupes.append({
+            "reference": garde,
+            "membres": [garde, copie],
+            "copies": [{
+                "video": copie, "reference": garde, "categorie": "copie exacte", "a_ranger": True,
+                "prudence": "", "diff": "copie exacte", "score": 1, "raison": "même contenu",
+            }],
+            "statut": "À traiter",
+            "espace_recuperable": copie["taille"],
+        })
+    for i in range(972):
+        videos.append(_video(racine + rf"\Uniques\clip unique {i:04d}.mp4", 400_000 + i, 640, 360, 6))
     return {
         "type": "analyse",
         "demo": True,
         "dossier": {"chemin": racine, "dossier": r"D:\Videos\Archives familiales\Saison 2024", "nom": "Voyage en Bretagne et Normandie"},
         "videos": videos,
-        "groupes": [groupe],
+        "groupes": groupes,
         "doublons": copies,
         "extraits": [],
         "a_verifier": [],
@@ -72,10 +87,10 @@ def resultat_demo() -> Dict[str, Any]:
         "nb_cache": 0,
         "duree_secondes": 0,
         "groupes_traites": 0,
-        "groupes_total": 1,
+        "groupes_total": len(groupes),
         "stats": {
             "nb_videos": len(videos),
-            "nb_groupes": 1,
+            "nb_groupes": len(groupes),
             "nb_a_ranger": len(copies),
             "espace_recuperable": groupe["espace_recuperable"],
             "par_categorie": {"doublon": len(copies)},

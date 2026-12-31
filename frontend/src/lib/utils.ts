@@ -30,10 +30,10 @@ export function pluriel(n: number, singulier: string, plurielMot?: string): stri
 
 export type CouleurBadge = "vert" | "jaune" | "orange" | "rouge" | "bleu";
 
-export function couleurCategorie(categorie: string, aRanger = false): CouleurBadge {
+export function couleurCategorie(categorie: string, _aRanger = false): CouleurBadge {
   if (categorie === "copie exacte") return "rouge";
   if (categorie === "peut-être coupée" || categorie === "à vérifier") return "jaune";
-  if (categorie === "extrait" || categorie === "doublon") return aRanger ? "orange" : "vert";
+  if (categorie === "extrait" || categorie === "doublon") return "orange";
   if (categorie === "conservé" || categorie === "unique") return "vert";
   return "bleu";
 }
