@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Optional
 
 from fastapi import FastAPI, HTTPException, Query, Request
-from fastapi.responses import StreamingResponse
+from fastapi.responses import FileResponse, Response, StreamingResponse
 
 from video_doublons import Moteur
 from video_doublons.constantes import DOSSIER_DOUBLONS
@@ -31,13 +31,15 @@ from .resultats import (
     stats_depuis,
 )
 from .schemas import DemandeAnalyse, DemandeComparaison, DemandeRangement, JobResume, Page, Stats
+from .miniatures import CacheMedias
 from .streaming import reponse_video
 
 
 def creer_app(config: Optional[Config] = None) -> FastAPI:
     config = config or Config.depuis_env()
     moteur = Moteur(dossier_cache=config.dossier_cache)
-    magasin = MagasinJobs(moteur)
+    cache_medias = CacheMedias(config.dossier_cache)
+    magasin = MagasinJobs(moteur, cache_medias, config.parallele_miniatures)
 
     app = FastAPI(
         title="Doublons vidéo",
@@ -46,11 +48,12 @@ def creer_app(config: Optional[Config] = None) -> FastAPI:
             "Les analyses tournent en tâche de fond. Les chemins renvoyés sont toujours "
             "absolus, avec le dossier parent et le nom de fichier séparés."
         ),
-        version="0.2.0",
+        version="0.3.0",
     )
     app.state.config = config
     app.state.moteur = moteur
     app.state.magasin = magasin
+    app.state.cache_medias = cache_medias
 
     def job_ou_404(job_id: str) -> Job:
         job = magasin.obtenir(job_id)
@@ -254,6 +257,51 @@ def creer_app(config: Optional[Config] = None) -> FastAPI:
     def flux_video(request: Request, chemin: str = Query(description="Chemin absolu de la vidéo")):
         fichier = fichier_autorise(chemin, config.racines)
         return reponse_video(fichier, request)
+
+    def servir_media(request: Request, fichier: Path, mime: str, repli: bool = False):
+        st = fichier.stat()
+        etag = f'"{st.st_mtime_ns:x}-{st.st_size:x}"'
+        if request.headers.get("if-none-match") == etag:
+            return Response(status_code=304, headers={"ETag": etag})
+        headers = {
+            "ETag": etag,
+            "Cache-Control": "private, max-age=3600, must-revalidate",
+        }
+        if repli:
+            headers["X-Miniature-Repli"] = "1"
+        return FileResponse(fichier, media_type=mime, headers=headers)
+
+    @app.get("/api/videos/miniature", summary="Miniature WebP d'une vidéo", tags=["videos"])
+    def miniature(
+        request: Request,
+        chemin: str = Query(description="Chemin absolu de la vidéo"),
+        taille: int = Query(default=160, description="Largeur : 80, 160 ou 320"),
+    ):
+        fichier = fichier_autorise(chemin, config.racines)
+        image = cache_medias.miniature(fichier, taille)
+        meta = cache_medias.meta(fichier) or {}
+        return servir_media(request, image, "image/webp", bool(meta.get("repli")))
+
+    @app.get("/api/videos/apercu", summary="Planche d'aperçu au survol", tags=["videos"])
+    def apercu_video(request: Request, chemin: str = Query(description="Chemin absolu de la vidéo")):
+        fichier = fichier_autorise(chemin, config.racines)
+        image = cache_medias.apercu(fichier)
+        meta = cache_medias.meta(fichier) or {}
+        return servir_media(request, image, "image/webp", bool(meta.get("repli")))
+
+    @app.get("/api/videos/apercu/meta", summary="Métadonnées de la planche d'aperçu", tags=["videos"])
+    def apercu_meta(chemin: str = Query(description="Chemin absolu de la vidéo")):
+        fichier = fichier_autorise(chemin, config.racines)
+        cache_medias.apercu(fichier)
+        meta = cache_medias.meta(fichier) or {}
+        return {
+            "chemin": chemin_lisible(fichier),
+            "repli": bool(meta.get("repli")),
+            "erreur": meta.get("erreur"),
+            "instant": meta.get("instant"),
+            "apercu": meta.get("apercu"),
+            "url": f"/api/videos/apercu?chemin={chemin}",
+        }
 
     return app
 
