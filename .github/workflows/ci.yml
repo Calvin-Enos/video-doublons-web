@@ -83,22 +83,25 @@ jobs:
         run: |
           $env:VIDEO_DOUBLONS_HOTE = "127.0.0.1"
           $env:VIDEO_DOUBLONS_PORT = "8000"
-          Start-Process -FilePath "cmd.exe" -ArgumentList "/c","run.bat" -WorkingDirectory (Get-Location) -WindowStyle Hidden
+          Start-Process -FilePath "cmd.exe" -ArgumentList "/c","run.bat > run.log 2>&1" -WorkingDirectory (Get-Location) -WindowStyle Hidden
           $ok = $false
           for ($i = 0; $i -lt 45; $i++) {
             try {
               $sante = Invoke-WebRequest -UseBasicParsing "http://127.0.0.1:8000/api/sante"
               $page = Invoke-WebRequest -UseBasicParsing "http://127.0.0.1:8000/"
-              if ($sante.StatusCode -eq 200 -and $sante.Content -match '"statut"\s*:\s*"ok"' -and $page.StatusCode -eq 200 -and $page.Content.Length -gt 0) {
+              $corps = [string]$sante.Content
+              if ($sante.StatusCode -eq 200 -and $corps -match '"statut"\s*:\s*"ok"' -and $page.StatusCode -eq 200 -and ([string]$page.Content).Length -gt 0) {
                 $ok = $true
                 break
               }
             } catch {
               Start-Sleep -Seconds 2
             }
+            if (-not $ok) { Start-Sleep -Seconds 2 }
           }
           if (-not $ok) {
             if (Test-Path setup.log) { Get-Content setup.log }
+            if (Test-Path run.log) { Get-Content run.log }
             exit 1
           }
 

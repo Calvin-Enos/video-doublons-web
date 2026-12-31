@@ -6,52 +6,59 @@ set "RACINE=%~dp0"
 set "LOG=%RACINE%setup.log"
 > "%LOG%" echo [%DATE% %TIME%] debut de setup.bat
 
-call :dire Installation de Doublons video
-call :dire Journal : %LOG%
+call :dire "Installation de Doublons video"
+call :dire "Journal : %LOG%"
 
 call :trouver_python
 if errorlevel 1 goto echec
 
-if exist "%RACINE%.venv\Scripts\python.exe" goto venv_ok
-call :dire Creation de l'environnement Python
+if not exist "%RACINE%.venv\Scripts\python.exe" goto creer_venv
+"%RACINE%.venv\Scripts\python.exe" -c "import sys; raise SystemExit(0 if (3, 10) <= sys.version_info[:2] <= (3, 12) else 1)" >> "%LOG%" 2>&1
+if not errorlevel 1 goto venv_ok
+call :dire "Environnement Python hors 3.10-3.12, recreation de .venv"
+rmdir /s /q "%RACINE%.venv"
+
+:creer_venv
+call :dire "Creation de l'environnement Python"
 %LANCEUR% -m venv "%RACINE%.venv" >> "%LOG%" 2>&1
 if errorlevel 1 (
-  call :dire Impossible de creer .venv. Voir setup.log.
+  call :dire "Impossible de creer .venv. Voir setup.log."
   goto echec
 )
 :venv_ok
 set "PY=%RACINE%.venv\Scripts\python.exe"
 if not exist "%PY%" (
-  call :dire Python de l'environnement introuvable : %PY%
+  call :dire "Python de l'environnement introuvable : %PY%"
   goto echec
 )
+"%PY%" -c "import sys; print(sys.executable); print(sys.version)" >> "%LOG%" 2>&1
 
-call :dire Installation des dependances Python
+call :dire "Installation des dependances Python"
 "%PY%" -m pip install -U pip >> "%LOG%" 2>&1
 if errorlevel 1 (
-  call :dire Echec de la mise a jour de pip. Voir setup.log.
+  call :dire "Echec de la mise a jour de pip. Voir setup.log."
   goto echec
 )
 "%PY%" -m pip install -e "." >> "%LOG%" 2>&1
 if errorlevel 1 (
-  call :dire Echec de l'installation du paquet. Voir setup.log.
+  call :dire "Echec de l'installation du paquet. Voir setup.log."
   goto echec
 )
 
 where npm >nul 2>&1
 if errorlevel 1 goto front_sans_node
-call :dire Node.js detecte : compilation du dashboard
+call :dire "Node.js detecte : compilation du dashboard"
 pushd "%RACINE%frontend"
 call npm ci >> "%LOG%" 2>&1
 if errorlevel 1 (
   popd
-  call :dire Echec de npm ci. Voir setup.log.
+  call :dire "Echec de npm ci. Voir setup.log."
   goto echec
 )
 call npm run build >> "%LOG%" 2>&1
 if errorlevel 1 (
   popd
-  call :dire Echec de la compilation du dashboard. Voir setup.log.
+  call :dire "Echec de la compilation du dashboard. Voir setup.log."
   goto echec
 )
 popd
@@ -59,36 +66,37 @@ goto front_ok
 
 :front_sans_node
 if exist "%RACINE%frontend\compile\index.html" (
-  call :dire Node.js absent : utilisation du dashboard precompile frontend\compile
+  call :dire "Node.js absent : utilisation du dashboard precompile frontend\compile"
   goto front_ok
 )
-call :dire Node.js est absent et le dashboard precompile frontend\compile est introuvable.
+call :dire "Node.js est absent et le dashboard precompile frontend\compile est introuvable."
 goto echec
 
 :front_ok
 if exist "%RACINE%frontend\dist\index.html" goto fin_ok
 if exist "%RACINE%frontend\compile\index.html" goto fin_ok
-call :dire Le dashboard compile est introuvable.
+call :dire "Le dashboard compile est introuvable."
 goto echec
 
 :fin_ok
-call :dire Installation terminee. Lancez run.bat puis ouvrez http://127.0.0.1:8000
+call :dire "Installation terminee. Lancez run.bat puis ouvrez http://127.0.0.1:8000"
 exit /b 0
 
 :trouver_python
 set "LANCEUR="
-py -3 -c "import sys; raise SystemExit(0 if sys.version_info >= (3, 10) else 1)" >> "%LOG%" 2>&1
+py -3 -c "import sys; raise SystemExit(0 if (3, 10) <= sys.version_info[:2] <= (3, 12) else 1)" >> "%LOG%" 2>&1
 if not errorlevel 1 set "LANCEUR=py -3"
 if defined LANCEUR goto python_ok
-python -c "import sys; raise SystemExit(0 if sys.version_info >= (3, 10) else 1)" >> "%LOG%" 2>&1
+python -c "import sys; raise SystemExit(0 if (3, 10) <= sys.version_info[:2] <= (3, 12) else 1)" >> "%LOG%" 2>&1
 if not errorlevel 1 set "LANCEUR=python"
 if defined LANCEUR goto python_ok
-call :dire Python 3.10 ou plus recent est introuvable.
-call :dire Installez Python depuis https://www.python.org/downloads/ et cochez "Add python.exe to PATH".
-call :dire Le lanceur py -3 ou la commande python doit ensuite repondre.
+call :dire "Python 3.10, 3.11 ou 3.12 est introuvable."
+call :dire "Installez Python depuis https://www.python.org/downloads/ et cochez Add python.exe to PATH."
+call :dire "Le lanceur py -3 ou la commande python doit ensuite repondre avec une version 3.10 a 3.12."
 exit /b 1
 :python_ok
-call :dire Python detecte avec : %LANCEUR%
+call :dire "Python detecte avec : %LANCEUR%"
+%LANCEUR% -c "import sys; print(sys.version)" >> "%LOG%" 2>&1
 exit /b 0
 
 :dire
@@ -97,7 +105,7 @@ echo %~1
 exit /b 0
 
 :echec
-call :dire Installation interrompue. Le detail est dans setup.log.
+call :dire "Installation interrompue. Le detail est dans setup.log."
 if defined CI exit /b 1
 if defined VIDEO_DOUBLONS_SANS_PAUSE exit /b 1
 pause
