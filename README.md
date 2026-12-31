@@ -2,7 +2,7 @@
 
 Version web de l’outil console [video-doublons](https://github.com/Calvin-Enos/video-doublons). Le moteur compare les vidéos d’après leur contenu (empreinte sonore Chromaprint et images clés), sans tenir compte du nom, de la date ni du format. Rien n’est jamais supprimé : les doublons peuvent être rangés dans `_doublons`, puis restaurés.
 
-Ce dépôt est distinct de `video-doublons`. L’outil console reste la référence de la logique de détection.
+Ce dépôt est distinct de `video-doublons`. L’outil console reste la référence de la logique de détection. Pour le rangement, la version web garde la meilleure définition, puis la durée, le débit et le poids ; la console garde la version la plus légère.
 
 ## Feuille de route
 

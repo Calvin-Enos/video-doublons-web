@@ -28,8 +28,9 @@ def test_copie_exacte_et_reencodage(moteur, tmp_path, sources):
     assert len(ranges) == 2
     cats = set(noms.values())
     assert "copie exacte" in cats or "doublon" in cats
-    assert any(g["reference"]["nom"] == "A 240p.mkv" or g["reference"]["taille"]
-               for g in resultat.groupes)
+    assert resultat.groupes[0]["reference"]["nom"] in {"A original.mp4", "A copie.mp4"}
+    assert "A 240p.mkv" in noms
+    assert resultat.groupes[0]["reference"]["largeur"] >= 640
 
 
 def test_peut_etre_coupee(moteur, tmp_path, sources):
@@ -41,7 +42,8 @@ def test_peut_etre_coupee(moteur, tmp_path, sources):
     resultat = moteur.analyser(d)
     noms = categories_a_ranger(resultat)
     assert noms.get("A coupee.mp4") == "peut-être coupée"
-    assert "A 240p.mkv" not in noms
+    assert resultat.groupes[0]["reference"]["nom"] == "A original.mp4"
+    assert "A original.mp4" not in noms
 
 
 def test_extrait_video_complete_gardee(moteur, tmp_path, sources):

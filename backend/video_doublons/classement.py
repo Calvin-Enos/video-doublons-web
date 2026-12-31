@@ -22,6 +22,24 @@ from .modeles import (
 )
 
 
+def cle_conservation(v: Video, complete: float, sonore: bool):
+    """Meilleure version d'abord : définition, durée, débit, poids, puis chemin le plus court.
+
+    Une version coupée, ou muette alors qu'une autre a du son, passe après.
+    L'outil console garde au contraire la plus légère ; ici on garde la meilleure image.
+    """
+    return (
+        v.duree < complete,
+        sonore and not v.a_du_son,
+        -(v.largeur * v.hauteur),
+        -v.duree,
+        -v.debit,
+        -v.taille,
+        len(str(v.chemin)),
+        str(v.chemin),
+    )
+
+
 def grouper(videos: List[Video], relations: List[Relation]) -> List[List[int]]:
     familles = Familles(len(videos))
     for r in relations:
@@ -34,12 +52,7 @@ def grouper(videos: List[Video], relations: List[Relation]) -> List[List[int]]:
     def trier(groupe: List[int]) -> List[int]:
         complete = (1 - PART_COUPE_MAX) * max(videos[n].duree for n in groupe)
         sonore = any(videos[n].a_du_son for n in groupe)
-
-        def cle(n: int):
-            v = videos[n]
-            return v.duree < complete, sonore and not v.a_du_son, v.taille, str(v.chemin)
-
-        return sorted(groupe, key=cle)
+        return sorted(groupe, key=lambda n: cle_conservation(videos[n], complete, sonore))
 
     res = [trier(g) for g in groupes.values() if len(g) > 1]
     return sorted(res, key=lambda g: -sum(videos[n].taille for n in g[1:]))
@@ -236,12 +249,7 @@ def _ref_a_dans_famille(videos: List[Video], membres: List[int], camps: List[str
         return None
     complete = (1 - PART_COUPE_MAX) * max(videos[n].duree for n in indices)
     sonore = any(videos[n].a_du_son for n in indices)
-
-    def cle(n: int):
-        v = videos[n]
-        return v.duree < complete, sonore and not v.a_du_son, v.taille, str(v.chemin)
-
-    return videos[sorted(indices, key=cle)[0]]
+    return videos[sorted(indices, key=lambda n: cle_conservation(videos[n], complete, sonore))[0]]
 
 
 def classer_comparaison(ctx: Contexte, videos: List[Video], relations: List[Relation],
