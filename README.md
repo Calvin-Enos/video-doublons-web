@@ -6,8 +6,8 @@ Ce dépôt est distinct de `video-doublons`. L’outil console reste la référe
 
 ## Feuille de route
 
-1. **Moteur de détection** (cette étape) : module Python importable, cache SQLite, catégories, comparaison A/B, rangement et annulation.
-2. **API FastAPI** : analyses en tâche de fond, progression en direct, streaming vidéo HTTP Range, actions ranger / annuler.
+1. **Moteur de détection** : module Python importable, cache SQLite, catégories, comparaison A/B, rangement et annulation.
+2. **API FastAPI** (cette étape) : analyses en tâche de fond, progression en direct, streaming vidéo HTTP Range, actions ranger / annuler.
 3. **Miniatures et aperçus** au survol, générés avec ffmpeg et mis en cache.
 4. **Dashboard Vue 3 + Vite** : statistiques, galeries de miniatures (badges vert, jaune, orange, rouge, bleu), deux lecteurs synchronisés, comparaison A/B, filtres, mode clair/sombre, export.
 5. **Image Docker unique** et compose : vidéos montées en lecture seule, seuls `_doublons` et le cache sont accessibles en écriture, service sur `http://localhost:8080`.
@@ -16,9 +16,10 @@ Ce dépôt est distinct de `video-doublons`. L’outil console reste la référe
 ## Structure
 
 ```
-backend/video_doublons/   moteur Python (étape 1)
-backend/tests/            tests pytest
-frontend/                 emplacement du dashboard (étape 4)
+backend/video_doublons/       moteur Python (étape 1)
+backend/video_doublons_api/   API FastAPI (étape 2)
+backend/tests/                tests pytest
+frontend/                     emplacement du dashboard (étape 4)
 ```
 
 ## Prérequis
@@ -33,27 +34,45 @@ frontend/                 emplacement du dashboard (étape 4)
 from video_doublons import Moteur, Annulation
 
 moteur = Moteur(dossier_cache="/chemin/du/cache")
-annulation = Annulation()
-
-def progression(p):
-    print(p.etape, p.actuel, p.total, p.fichier)
-
-resultat = moteur.analyser("/chemin/des/videos", progression=progression, annulation=annulation)
-print(resultat.to_dict())  # JSON
-
+resultat = moteur.analyser("/chemin/des/videos")
 journal = moteur.ranger(resultat)
 moteur.annuler(journal)
 ```
 
-Comparaison de deux dossiers (A référence, B contrôlé) :
+## API locale
 
-```python
-bilan = moteur.comparer_dossiers("/archive", "/nouveau", internes=True)
+L’API n’expose que les dossiers listés dans `VIDEO_DOUBLONS_RACINES`. Tout chemin hors de ces racines est refusé, y compris après résolution d’un lien symbolique.
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -e ".[dev]"
+
+export VIDEO_DOUBLONS_RACINES="/chemin/des/videos"
+export VIDEO_DOUBLONS_CACHE="/chemin/du/cache"
+python -m video_doublons_api
 ```
 
-Les résultats publics (`ResultatAnalyse`, `ResultatComparaison`, `JournalRangement`, `Progression`) se sérialisent avec `to_dict()`. Une analyse en cours s’interrompt avec `Annulation.annuler()`. `analyser_iter` et `comparer_dossiers_iter` produisent la progression puis le résultat, pour un branchement FastAPI.
+Par défaut le service écoute `127.0.0.1:8000`. Documentation interactive : `http://127.0.0.1:8000/docs`.
 
-Catégories : copie exacte, doublon, peut-être coupée, extrait. Les paires douteuses restent dans « à vérifier » et ne sont pas rangées.
+| Variable | Rôle |
+|---|---|
+| `VIDEO_DOUBLONS_RACINES` | Racines autorisées, séparées par `:`, `,` ou `;` |
+| `VIDEO_DOUBLONS_CACHE` | Dossier du cache SQLite (écriture autorisée) |
+| `VIDEO_DOUBLONS_HOTE` | Interface d’écoute (`127.0.0.1` par défaut) |
+| `VIDEO_DOUBLONS_PORT` | Port (`8000` par défaut) |
+
+Principaux points d’entrée :
+
+- `POST /api/analyses` et `POST /api/comparaisons` : lancent un job
+- `GET /api/jobs/{id}` et `GET /api/jobs/{id}/evenements` : statut et progression SSE
+- `GET /api/jobs/{id}/resultat`, `/stats`, `/videos`, `/groupes`, `/elements` : résultats, filtres, pagination
+- `GET /api/videos/flux?chemin=` : lecture avec Range
+- `GET /api/jobs/{id}/rangement/apercu` : simulation ancien chemin → `_doublons`
+- `POST /api/jobs/{id}/ranger` : `{"confirmer": false}` simule, `{"confirmer": true}` déplace
+- `POST /api/jobs/{id}/rangement/annuler` : restaure le dernier rangement
+
+Chaque chemin renvoyé contient `chemin` (absolu), `dossier` (parent) et `nom`.
 
 ## Tests
 

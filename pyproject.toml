@@ -5,16 +5,20 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "video-doublons-web"
 version = "0.1.0"
-description = "Moteur Python de détection de vidéos en double, base de la version web"
+description = "Moteur Python et API FastAPI de détection de vidéos en double"
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
     "numpy>=2",
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.32",
+    "pydantic>=2",
 ]
 
 [project.optional-dependencies]
 dev = [
     "pytest>=8",
+    "httpx>=0.27",
 ]
 
 [tool.setuptools.packages.find]
