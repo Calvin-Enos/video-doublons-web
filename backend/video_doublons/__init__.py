@@ -11,7 +11,7 @@ from .modeles import (
     ResultatComparaison,
 )
 from .moteur import Moteur, OptionsAnalyse, lister
-from .rangement import annuler_rangement, deplacer_fichier, destination_libre
+from .rangement import annuler_rangement, deplacer_fichier, destination_libre, destination_prevue
 
 __all__ = [
     "AnalyseAnnulee",
@@ -29,6 +29,7 @@ __all__ = [
     "annuler_rangement",
     "deplacer_fichier",
     "destination_libre",
+    "destination_prevue",
     "dossier_cache_defaut",
     "lister",
     "nettoyer_cache",

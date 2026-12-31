@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, nextTick, onMounted, ref } from "vue";
 import { Toaster, toast } from "vue-sonner";
 import {
-  Clapperboard, Film, FolderOpen, HardDrive, LayoutGrid, Moon, Search, Sun, Table2, Layers,
+  AlertTriangle, Clapperboard, Film, FolderOpen, HardDrive, LayoutGrid, Search, Table2, Layers,
 } from "lucide-vue-next";
 import { motion } from "motion-v";
 import CheminFichier from "@/components/CheminFichier.vue";
@@ -30,11 +30,11 @@ import { api, type Video } from "@/lib/api";
 import { construireGroupes, type LigneGroupe } from "@/lib/groupes";
 import { cheminRelatif, formaterDate, formaterDuree, formaterNombre, formaterScore, formaterTaille, pluriel } from "@/lib/utils";
 import { lancerVisite, visiteDejaVue } from "@/lib/visite";
+import { grouperSimulation, planDemo } from "@/lib/simulation";
 import { actionDepuisTouche } from "@/lib/raccourcis";
 
 const CLE_DERNIERE = "video-doublons-derniere-analyse";
 
-const sombre = ref(false);
 const racines = ref<{ chemin: string; nom: string }[]>([]);
 const mode = ref<"analyse" | "comparaison">("analyse");
 const dossier = ref("");
@@ -64,6 +64,7 @@ const apercuPlan = ref<any>(null);
 const rangementFait = ref(false);
 const comparaison = ref<{ gauche: LigneGroupe; droite: LigneGroupe; groupeRef: string } | null>(null);
 const tableau = ref<{ exporterCsv: () => void } | null>(null);
+const groupesSimulationReplies = ref<Record<string, boolean>>({});
 
 const vueGroupes = computed(() => construireGroupes(resultat.value, conserves.value));
 
@@ -199,11 +200,6 @@ const listeConserves = computed(() => Object.values(conserves.value).length
   ? vueGroupes.value.groupes.map((g) => g.conserve.chemin)
   : undefined);
 
-function basculerTheme() {
-  sombre.value = !sombre.value;
-  document.documentElement.classList.toggle("dark", sombre.value);
-}
-
 function memoriser() {
   if (!resultat.value || !jobId.value) return;
   localStorage.setItem(CLE_DERNIERE, JSON.stringify({ jobId: jobId.value, resultat: resultat.value }));
@@ -280,26 +276,19 @@ async function annuler() {
   toast.message("Annulation demandée");
 }
 
+const simulation = computed(() => grouperSimulation(apercuPlan.value));
+
 async function preparerRangement(chemins?: string[]) {
   if (jobId.value === "demo" && resultat.value) {
-    const copies = (resultat.value.groupes || []).flatMap((g: any) => g.copies || []);
-    const choisies = chemins?.length ? copies.filter((c: any) => chemins.includes(c.video.chemin)) : copies;
-    apercuPlan.value = {
-      nb: choisies.length,
-      octets: choisies.reduce((s: number, c: any) => s + c.video.taille, 0),
-      conflits: [{ source: choisies[0].video, destination_prevue: { chemin: choisies[0].video.chemin.replace("copie", "_doublons\\copie") }, destination: { chemin: choisies[0].video.chemin.replace("copie", "_doublons\\copie (2)") } }],
-      conserves: (resultat.value.groupes || []).map((g: any) => g.reference),
-      deplacements: choisies.slice(0, 12).map((c: any) => ({
-        source: c.video,
-        destination: { chemin: c.video.chemin.replace(/\\([^\\]+)$/, "\\_doublons\\$1") },
-      })),
-    };
+    apercuPlan.value = planDemo(resultat.value, chemins);
+    groupesSimulationReplies.value = {};
     dialogueOuvert.value = true;
     return;
   }
   if (!jobId.value) return;
   try {
     apercuPlan.value = await api.apercu(jobId.value, chemins, listeConserves.value);
+    groupesSimulationReplies.value = {};
     dialogueOuvert.value = true;
   } catch (e) {
     toast.error(e instanceof Error ? e.message : "Rangement impossible");
@@ -356,11 +345,8 @@ function exporterRapport() {
   tableau.value?.exporterCsv();
 }
 
-function morceauxDestination(chemin: string) {
-  const marque = chemin.includes("_doublons\\") ? "_doublons\\" : "_doublons/";
-  const i = chemin.indexOf(marque);
-  if (i < 0) return { avant: chemin, milieu: "", apres: "" };
-  return { avant: chemin.slice(0, i), milieu: marque, apres: chemin.slice(i + marque.length) };
+function basculerGroupeSimulation(cle: string) {
+  groupesSimulationReplies.value = { ...groupesSimulationReplies.value, [cle]: !groupesSimulationReplies.value[cle] };
 }
 
 function meilleure(a: number, b: number, cote: "gauche" | "droite") {
@@ -374,6 +360,7 @@ onMounted(async () => {
     resultat.value = await api.demo();
     jobId.value = "demo";
     synchroniserSelection();
+    await nextTick();
     if (!visiteDejaVue()) lancerVisite();
   }
   window.addEventListener("keydown", surTouche);
@@ -418,18 +405,14 @@ function nbSelectionGroupe(groupe: { lignes: LigneGroupe[] }) {
 <template>
   <TooltipProvider>
     <div class="min-h-screen overflow-x-hidden bg-[var(--surface)] text-[var(--texte-surface)]">
-      <Toaster position="bottom-right" :theme="sombre ? 'dark' : 'light'" rich-colors close-button />
+      <Toaster position="bottom-right" theme="light" rich-colors close-button />
       <header class="border-b border-[var(--bordure-surface)] bg-[var(--surface-carte)]">
         <div class="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-4">
           <div>
             <h1 class="text-[28px] font-[650]">Tableau de bord</h1>
           </div>
           <div class="flex items-center gap-2">
-            <Button variant="outline" size="icon" aria-label="Relancer la visite" @click="lancerVisite">?</Button>
-            <Button variant="outline" size="icon" :aria-label="sombre ? 'Mode clair' : 'Mode sombre'" @click="basculerTheme">
-              <Sun v-if="sombre" />
-              <Moon v-else />
-            </Button>
+            <Button variant="outline" size="icon" class="icone-entete" aria-label="Relancer la visite" @click="lancerVisite">?</Button>
           </div>
         </div>
       </header>
@@ -510,7 +493,7 @@ function nbSelectionGroupe(groupe: { lignes: LigneGroupe[] }) {
               <CardContent class="px-3 pb-1 pt-0"><p class="text-xl font-semibold leading-none text-[var(--ink)]">{{ formaterTaille(resultat.stats.espace_recuperable) }}</p></CardContent>
             </Card>
           </div>
-          <p class="sur-titre pt-2">02 / Résultat</p>
+          <p class="sur-titre pt-2" data-tour="securite">02 / Résultat</p>
           <BarreCategories :comptes="comptesCategories" :actif="filtreCategorie" @filtre="filtrerCategorie" />
         </section>
 
@@ -538,21 +521,21 @@ function nbSelectionGroupe(groupe: { lignes: LigneGroupe[] }) {
               </ToggleGroup>
             </div>
             <div class="flex flex-wrap gap-2">
-              <Button data-visite="ranger" @click="preparerRangement()">Ranger les doublons ({{ formaterNombre(nbARanger) }})</Button>
+              <Button data-tour="ranger" @click="preparerRangement()">Ranger les doublons ({{ formaterNombre(nbARanger) }})</Button>
               <Button variant="outline" @click="exporterRapport">Exporter en CSV</Button>
               <Button v-if="rangementFait" variant="destructive" @click="annulerRangement">Annuler le rangement</Button>
             </div>
           </div>
 
           <div v-if="vue === 'galerie'" class="grid gap-4 lg:grid-cols-[280px_minmax(0,1fr)]">
-            <aside data-visite="groupes" class="max-h-[70vh] min-w-0 overflow-auto border border-[var(--bordure-surface)] bg-[var(--surface-carte)] p-2 text-[var(--texte-surface)]">
+            <aside data-tour="groupes" class="max-h-[70vh] min-w-0 overflow-auto border border-[var(--bordure-surface)] bg-[var(--surface-carte)] p-2 text-[var(--texte-surface)]">
               <p class="sur-titre mb-2">03 / Groupes</p>
               <p class="mb-1 text-sm">{{ formaterNombre(groupesTraites) }} / {{ formaterNombre(groupesTotal) }} groupes traités</p>
               <div class="mb-2 h-2 w-full border border-[var(--bordure-surface)] bg-[var(--surface)]" role="progressbar" :aria-valuenow="groupesTraites" :aria-valuemax="groupesTotal" aria-label="Groupes traités">
                 <div class="h-full bg-[var(--amber)]" :style="{ width: pourcentTraites + '%' }" />
               </div>
               <Select v-model="triGroupes">
-                <SelectTrigger class="mb-2 w-full text-[var(--ink)]" aria-label="Trier les groupes"><SelectValue placeholder="Trier" /></SelectTrigger>
+                <SelectTrigger class="mb-2 w-full" aria-label="Trier les groupes"><SelectValue placeholder="Trier" /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="espace">Espace récupérable</SelectItem>
                   <SelectItem value="copies">Nombre de copies</SelectItem>
@@ -564,7 +547,7 @@ function nbSelectionGroupe(groupe: { lignes: LigneGroupe[] }) {
                 :key="groupe.conserve.chemin"
                 type="button"
                 class="mb-1 block w-full border border-[var(--bordure-surface)] px-2 py-2 text-left text-sm"
-                :class="groupeActif === groupe.numero ? 'bg-[var(--amber)] text-[var(--ink)]' : ''"
+                :class="groupeActif === groupe.numero ? 'border-2 border-[var(--ink)] bg-[var(--apricot)] text-[var(--ink)]' : ''"
                 @click="groupeActif = groupe.numero"
               >
                 <span class="block">Groupe {{ groupe.numero }} · {{ pluriel(groupe.lignes.length, "vidéo") }} · {{ formaterTaille(groupe.recuperable) }}</span>
@@ -585,31 +568,55 @@ function nbSelectionGroupe(groupe: { lignes: LigneGroupe[] }) {
                 <div class="flex flex-wrap items-center gap-2">
                   <span class="badge-statut inline-flex rounded-[var(--rayon-pilule)] border border-[var(--bordure-surface)] px-2 py-0.5 font-mono text-[12px] uppercase">{{ statutGroupe(groupe.numero) }}</span>
                   <Button variant="secondary" size="sm" @click="rangerGroupe(groupe)">Ranger ce groupe ({{ formaterNombre(nbSelectionGroupe(groupe)) }})</Button>
-                  <Button data-visite="ignorer" variant="outline" size="sm" @click="ignorerGroupe(groupe)">Ignorer ce groupe</Button>
+                  <Button data-tour="ignorer" variant="outline" size="sm" @click="ignorerGroupe(groupe)">Ignorer ce groupe</Button>
                   <label class="flex min-h-6 items-center gap-2 text-sm"><Checkbox :model-value="toutSaufOriginal" @update:model-value="(v) => { toutSaufOriginal = v === true; synchroniserSelection(); }" /> Tout sauf l’original</label>
                 </div>
               </CardHeader>
               <CardContent class="space-y-2">
+                <div class="grid grid-cols-[4.5rem_4.5rem_minmax(0,1fr)] gap-2 px-2 text-[12px] font-mono uppercase tracking-wide text-[var(--texte-surface)]">
+                  <span>Original</span>
+                  <span>À ranger</span>
+                  <span></span>
+                </div>
                 <article
                   v-for="ligne in groupe.lignes"
                   :key="ligne.video.chemin"
-                  class="grid gap-2 border border-[var(--bordure-surface)] p-2 md:grid-cols-[auto_1fr_auto]"
-                  :data-visite="ligne.conserve ? 'original' : undefined"
+                  class="grid gap-2 border border-[var(--bordure-surface)] p-2 md:grid-cols-[4.5rem_4.5rem_minmax(0,1fr)_auto]"
+                  :data-tour="ligne.conserve ? 'original' : undefined"
                   :class="ligne.conserve ? 'border-l-4 border-l-emerald-700 bg-[var(--surface)]' : ''"
                 >
-                  <div class="flex items-center gap-2">
-                    <label class="flex size-6 items-center justify-center">
-                      <input class="size-4" type="radio" :name="'original-' + groupe.numero" :checked="ligne.conserve" @change="garderCelleCi(ligne, resultat.groupes[groupe.numero - 1].reference.chemin)" />
-                    </label>
-                    <label v-if="!ligne.conserve" class="flex size-6 items-center justify-center">
-                      <Checkbox :model-value="!!selectionLignes[ligne.video.chemin]" :aria-label="'Sélectionner ' + ligne.video.nom" @update:model-value="(v) => basculerSelection(ligne.video.chemin, v === true)" />
-                    </label>
-                    <BadgeCategorie :categorie="ligne.categorie" :a-ranger="ligne.aRanger" />
+                  <div class="flex items-center justify-center">
+                    <Tooltip>
+                      <TooltipTrigger as-child>
+                        <label class="flex size-6 items-center justify-center">
+                          <input class="size-4" type="radio" :name="'original-' + groupe.numero" :checked="ligne.conserve" :aria-label="'Choisir ' + ligne.video.nom + ' comme original'" @change="garderCelleCi(ligne, resultat.groupes[groupe.numero - 1].reference.chemin)" />
+                        </label>
+                      </TooltipTrigger>
+                      <TooltipContent>Choisir cette vidéo comme original conservé</TooltipContent>
+                    </Tooltip>
+                  </div>
+                  <div class="flex items-center justify-center">
+                    <Tooltip v-if="!ligne.conserve">
+                      <TooltipTrigger as-child>
+                        <label class="flex size-6 items-center justify-center">
+                          <Checkbox :model-value="!!selectionLignes[ligne.video.chemin]" :aria-label="'Sélectionner ' + ligne.video.nom" @update:model-value="(v) => basculerSelection(ligne.video.chemin, v === true)" />
+                        </label>
+                      </TooltipTrigger>
+                      <TooltipContent>Marquer cette copie pour le rangement</TooltipContent>
+                    </Tooltip>
                   </div>
                   <div class="min-w-0">
+                    <div class="mb-1">
+                      <Tooltip>
+                        <TooltipTrigger as-child>
+                          <span><BadgeCategorie :categorie="ligne.categorie" :a-ranger="ligne.aRanger" /></span>
+                        </TooltipTrigger>
+                        <TooltipContent>{{ ligne.conserve ? "Original conservé, il reste en place" : "Catégorie de cette copie" }}</TooltipContent>
+                      </Tooltip>
+                    </div>
                     <CheminFichier :chemin="ligne.video.chemin" :affiche="cheminRelatif(ligne.video.chemin, racineCommune(groupe))" :dossier="ligne.video.dossier" :nom="ligne.video.nom" />
                     <p class="text-sm">
-                      <span :class="ligne.video.largeur * ligne.video.hauteur === meilleurePixels(groupe) ? 'font-medium text-emerald-800' : ''">{{ ligne.video.largeur }}×{{ ligne.video.hauteur }}</span>
+                      <span :class="ligne.video.largeur * ligne.video.hauteur === meilleurePixels(groupe) ? 'definition-meilleure' : ''">{{ ligne.video.largeur }}×{{ ligne.video.hauteur }}</span>
                       · {{ ligne.video.codec || "codec inconnu" }}
                       · {{ formaterTaille(ligne.video.taille) }}
                       · {{ formaterDate(ligne.video.date) }}
@@ -664,16 +671,16 @@ function nbSelectionGroupe(groupe: { lignes: LigneGroupe[] }) {
                 <dt>Durée</dt><dd>{{ formaterDuree(comparaison.gauche.video.duree) }}</dd>
                 <dt>Codec</dt><dd>{{ comparaison.gauche.video.codec || "—" }}</dd>
                 <dt>Débit</dt>
-                <dd :class="meilleure(comparaison.gauche.video.debit || 0, comparaison.droite.video.debit || 0, 'gauche') ? 'font-medium text-emerald-700' : ''">
+                <dd :class="meilleure(comparaison.gauche.video.debit || 0, comparaison.droite.video.debit || 0, 'gauche') ? 'definition-meilleure' : ''">
                   {{ formaterNombre(Math.round(comparaison.gauche.video.debit || 0)) }}
                 </dd>
                 <dt>Date</dt><dd>{{ formaterDate(comparaison.gauche.video.date) || "—" }}</dd>
                 <dt>Définition</dt>
-                <dd :class="meilleure(comparaison.gauche.video.largeur * comparaison.gauche.video.hauteur, comparaison.droite.video.largeur * comparaison.droite.video.hauteur, 'gauche') ? 'font-medium text-emerald-700' : ''">
+                <dd :class="meilleure(comparaison.gauche.video.largeur * comparaison.gauche.video.hauteur, comparaison.droite.video.largeur * comparaison.droite.video.hauteur, 'gauche') ? 'definition-meilleure' : ''">
                   {{ comparaison.gauche.video.largeur }}×{{ comparaison.gauche.video.hauteur }}
                 </dd>
                 <dt>Poids</dt>
-                <dd :class="meilleure(comparaison.droite.video.taille, comparaison.gauche.video.taille, 'gauche') ? 'font-medium text-emerald-700' : ''">
+                <dd :class="meilleure(comparaison.droite.video.taille, comparaison.gauche.video.taille, 'gauche') ? 'definition-meilleure' : ''">
                   {{ formaterTaille(comparaison.gauche.video.taille) }}
                 </dd>
               </dl>
@@ -686,16 +693,16 @@ function nbSelectionGroupe(groupe: { lignes: LigneGroupe[] }) {
                 <dt>Durée</dt><dd>{{ formaterDuree(comparaison.droite.video.duree) }}</dd>
                 <dt>Codec</dt><dd>{{ comparaison.droite.video.codec || "—" }}</dd>
                 <dt>Débit</dt>
-                <dd :class="meilleure(comparaison.gauche.video.debit || 0, comparaison.droite.video.debit || 0, 'droite') ? 'font-medium text-emerald-700' : ''">
+                <dd :class="meilleure(comparaison.gauche.video.debit || 0, comparaison.droite.video.debit || 0, 'droite') ? 'definition-meilleure' : ''">
                   {{ formaterNombre(Math.round(comparaison.droite.video.debit || 0)) }}
                 </dd>
                 <dt>Date</dt><dd>{{ formaterDate(comparaison.droite.video.date) || "—" }}</dd>
                 <dt>Définition</dt>
-                <dd :class="meilleure(comparaison.gauche.video.largeur * comparaison.gauche.video.hauteur, comparaison.droite.video.largeur * comparaison.droite.video.hauteur, 'droite') ? 'font-medium text-emerald-700' : ''">
+                <dd :class="meilleure(comparaison.gauche.video.largeur * comparaison.gauche.video.hauteur, comparaison.droite.video.largeur * comparaison.droite.video.hauteur, 'droite') ? 'definition-meilleure' : ''">
                   {{ comparaison.droite.video.largeur }}×{{ comparaison.droite.video.hauteur }}
                 </dd>
                 <dt>Poids</dt>
-                <dd :class="meilleure(comparaison.droite.video.taille, comparaison.gauche.video.taille, 'droite') ? 'font-medium text-emerald-700' : ''">
+                <dd :class="meilleure(comparaison.droite.video.taille, comparaison.gauche.video.taille, 'droite') ? 'definition-meilleure' : ''">
                   {{ formaterTaille(comparaison.droite.video.taille) }}
                 </dd>
               </dl>
@@ -706,39 +713,42 @@ function nbSelectionGroupe(groupe: { lignes: LigneGroupe[] }) {
       </main>
 
       <Dialog v-model:open="dialogueOuvert">
-        <DialogContent class="max-h-[85vh] overflow-y-auto border border-[var(--bordure-surface)] !bg-[var(--surface-carte)] text-[var(--texte-surface)] shadow-none sm:max-w-2xl">
-          <div class="bg-[var(--ink)] px-3 py-2 text-sm text-[var(--ivory)]">
+        <DialogContent class="flex max-h-[85vh] w-[min(780px,90vw)] max-w-[90vw] flex-col gap-0 overflow-hidden border border-[var(--bordure-surface)] !bg-[var(--surface-carte)] p-0 text-[var(--texte-surface)] shadow-none sm:max-w-[780px]">
+          <div class="bg-[var(--ink)] px-4 py-2 text-sm text-[var(--ivory)]">
             {{ formaterNombre(resultat?.groupes?.length || 0) }} groupes · {{ apercuPlan ? pluriel(apercuPlan.nb, "fichier") : "" }} · {{ apercuPlan ? formaterTaille(apercuPlan.octets) : "" }}
           </div>
-          <DialogHeader>
+          <DialogHeader class="px-4 pt-3">
             <DialogTitle>Confirmer le rangement</DialogTitle>
-            <DialogDescription>
-              {{ apercuPlan ? pluriel(apercuPlan.nb, "fichier") : "" }} · {{ apercuPlan ? formaterTaille(apercuPlan.octets) : "" }}.
-              Rien n’est déplacé avant confirmation.
-            </DialogDescription>
+            <DialogDescription>Rien n’est déplacé avant confirmation.</DialogDescription>
           </DialogHeader>
-          <ul v-if="apercuPlan?.conflits?.length" class="space-y-2">
-            <li v-for="conflit in apercuPlan.conflits" :key="conflit.source.chemin" class="rounded-lg border px-3 py-2 text-sm">
-              Conflit : {{ conflit.destination_prevue.chemin }} devient {{ conflit.destination.chemin }}
-            </li>
-          </ul>
-          <ul v-if="apercuPlan" class="space-y-2">
-            <li v-for="garde in apercuPlan.conserves || []" :key="garde.chemin" class="rounded-lg border border-emerald-700 bg-emerald-50 px-3 py-2 text-sm text-emerald-950 dark:bg-emerald-950/40 dark:text-emerald-50">
-              Conservé : <span class="font-mono">{{ garde.chemin }}</span>
-            </li>
-            <li v-for="dep in apercuPlan.deplacements" :key="dep.source.chemin" class="rounded-lg border p-2 font-mono text-sm">
-              <div>{{ dep.source.chemin }}</div>
-              <div>
-                →
-                <span>{{ morceauxDestination(dep.destination.chemin).avant }}</span>
-                <mark class="rounded bg-amber-200 px-0.5 text-amber-950">{{ morceauxDestination(dep.destination.chemin).milieu }}</mark>
-                <span>{{ morceauxDestination(dep.destination.chemin).apres }}</span>
-              </div>
-            </li>
-          </ul>
-          <DialogFooter>
-            <Button variant="outline" @click="dialogueOuvert = false">Fermer</Button>
-            <Button variant="destructive" @click="confirmerRangement">Confirmer le rangement</Button>
+          <div v-if="simulation.conflits.length" class="mx-4 mt-3 flex gap-2 border border-[var(--ink)] bg-[var(--conflit)] px-3 py-2 text-sm text-[var(--conflit-texte)]">
+            <AlertTriangle class="mt-0.5 size-4 shrink-0" />
+            <div>
+              <p class="font-medium">{{ pluriel(simulation.conflits.length, "conflit") }}</p>
+              <p v-for="conflit in simulation.conflits" :key="conflit.texte" class="font-mono">{{ conflit.texte }}</p>
+            </div>
+          </div>
+          <div class="min-h-0 flex-1 space-y-2 overflow-y-auto px-4 py-3">
+            <section v-for="groupe in simulation.groupes" :key="groupe.cle" class="border border-[var(--bordure-surface)]">
+              <button type="button" class="flex w-full items-start justify-between gap-2 px-3 py-2 text-left" @click="basculerGroupeSimulation(groupe.cle)">
+                <span>
+                  <span class="chemin-mono block break-all text-sm">{{ groupe.racine }}</span>
+                  <span class="text-sm">Conservé : <span class="font-mono">{{ groupe.conserveRelatif }}</span></span>
+                </span>
+                <span aria-hidden="true">{{ groupesSimulationReplies[groupe.cle] ? "+" : "–" }}</span>
+              </button>
+              <ul v-if="!groupesSimulationReplies[groupe.cle]" class="space-y-1 border-t border-[var(--bordure-surface)] px-3 py-2">
+                <li v-for="dep in groupe.deplacements" :key="dep.source + dep.destination" class="font-mono text-sm">
+                  {{ dep.source }}
+                  →
+                  <mark v-if="dep.prefixe" class="rounded bg-[var(--amber)] px-0.5 text-[var(--ink)]">{{ dep.prefixe }}</mark>{{ dep.reste }}
+                </li>
+              </ul>
+            </section>
+          </div>
+          <DialogFooter class="mx-0 mb-0">
+            <Button variant="outline" @click="dialogueOuvert = false">Annuler</Button>
+            <Button @click="confirmerRangement">Confirmer le rangement</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

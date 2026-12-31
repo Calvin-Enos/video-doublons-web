@@ -64,12 +64,37 @@ def deplacer_fichier(src: Path, dst: Path) -> None:
     _copier_puis_effacer(src, dst)
 
 
+def racine_du_fichier(chemin: Path, racines: Sequence[Path]) -> Path:
+    """Racine d'analyse qui contient le fichier. La plus spécifique gagne si elles s'emboîtent."""
+    resolu = Path(chemin).resolve()
+    trouvees: List[Path] = []
+    for racine in racines:
+        base = Path(racine).resolve()
+        try:
+            resolu.relative_to(base)
+        except ValueError:
+            continue
+        trouvees.append(base)
+    if not trouvees:
+        return Path(racines[0]).resolve()
+    return max(trouvees, key=lambda p: len(p.parts))
+
+
 def destination_prevue(chemin: Path, dossier: Path, destination: Path) -> Path:
-    """Même arborescence relative sous _doublons, sans suffixe."""
+    """Un seul _doublons à la racine, avec l'arborescence d'origine, sans suffixe."""
+    racine = Path(dossier).resolve()
+    cible = Path(destination)
+    if cible.name != DOSSIER_DOUBLONS:
+        cible = racine / DOSSIER_DOUBLONS
     try:
-        return destination / chemin.resolve().relative_to(dossier.resolve())
+        return cible / Path(chemin).resolve().relative_to(racine)
     except ValueError:
-        return destination / chemin.name
+        return cible / Path(chemin).name
+
+
+def destination_pour_racines(chemin: Path, racines: Sequence[Path]) -> Path:
+    racine = racine_du_fichier(chemin, racines)
+    return destination_prevue(chemin, racine, racine / DOSSIER_DOUBLONS)
 
 
 def destination_libre(chemin: Path, dossier: Path, destination: Path, prises: set) -> Path:
@@ -89,6 +114,12 @@ def conflit_destination(chemin: Path, dossier: Path, destination: Path, prises: 
     return ""
 
 
+def _racines(dossier: Path, racines: Optional[Sequence[Path]]) -> List[Path]:
+    if racines:
+        return [Path(r) for r in racines]
+    return [Path(dossier)]
+
+
 def _trier_pour_deplacement(choisis: List[Doublon]) -> List[Doublon]:
     references = {d.ref.chemin for d in choisis} | {g.chemin for d in choisis for g in d.gardiens}
     return sorted(choisis, key=lambda d: (d.video.chemin in references, d.video.duree))
@@ -100,8 +131,9 @@ def deplacer(
     destination: Path,
     ctx: Optional[Contexte] = None,
     annulation: Optional[Annulation] = None,
+    racines: Optional[Sequence[Path]] = None,
 ) -> JournalRangement:
-    destination.mkdir(parents=True, exist_ok=True)
+    bases = _racines(dossier, racines)
     n, octets = 0, 0
     erreurs: List[str] = []
     deplacements: List[Deplacement] = []
@@ -123,7 +155,8 @@ def deplacer(
                         raise OSError(errno.ENOENT, "la vidéo complète a disparu, l'extrait reste en place")
                 elif not d.ref.chemin.is_file():
                     raise OSError(errno.ENOENT, "la version gardée a disparu, il reste en place")
-                dst = destination_libre(src, dossier, destination, prises)
+                racine = racine_du_fichier(src, bases)
+                dst = destination_libre(src, racine, racine / DOSSIER_DOUBLONS, prises)
                 deplacer_fichier(src, dst)
                 d.range_ici = dst
                 n, octets = n + 1, octets + d.video.taille
@@ -144,15 +177,17 @@ def ranger(
     seulement_sous: Optional[Path] = None,
     ctx: Optional[Contexte] = None,
     annulation: Optional[Annulation] = None,
+    racines: Optional[Sequence[Path]] = None,
 ) -> JournalRangement:
     dossier = Path(dossier)
-    destination = Path(destination) if destination else dossier / DOSSIER_DOUBLONS
+    bases = _racines(dossier, racines)
+    destination = Path(destination) if destination else bases[0] / DOSSIER_DOUBLONS
     choisis = [d for d in doublons if est_a_ranger(d)]
     if seulement_sous is not None:
         racine = Path(seulement_sous).resolve()
         choisis = [d for d in choisis if _sous(d.video.chemin, racine)]
     choisis = _trier_pour_deplacement(choisis)
-    return deplacer(choisis, dossier, destination, ctx=ctx, annulation=annulation)
+    return deplacer(choisis, dossier, destination, ctx=ctx, annulation=annulation, racines=bases)
 
 
 def _sous(chemin: Path, dossier: Path) -> bool:
@@ -163,8 +198,40 @@ def _sous(chemin: Path, dossier: Path) -> bool:
         return False
 
 
+def _racine_doublons(chemin: Path) -> Optional[Path]:
+    for parent in [chemin, *chemin.parents]:
+        if parent.name == DOSSIER_DOUBLONS:
+            return parent
+    return None
+
+
+def nettoyer_dossiers_vides(chemin: Path) -> None:
+    """Supprime les dossiers vides créés sous _doublons, y compris _doublons s'il est vide."""
+    racine = _racine_doublons(Path(chemin))
+    if racine is None:
+        return
+    courant = Path(chemin)
+    if courant.is_file() or not courant.exists():
+        courant = courant.parent
+    racine_resolue = racine.resolve()
+    while True:
+        try:
+            resolu = courant.resolve()
+        except OSError:
+            break
+        if resolu != racine_resolue and racine_resolue not in resolu.parents:
+            break
+        try:
+            courant.rmdir()
+        except OSError:
+            break
+        if resolu == racine_resolue:
+            break
+        courant = courant.parent
+
+
 def annuler_rangement(journal: JournalRangement) -> JournalRangement:
-    """Remet chaque fichier déplacé à son emplacement d'origine, sans écrasement."""
+    """Remet chaque fichier à son chemin d'origine et retire les dossiers vides sous _doublons."""
     erreurs: List[str] = []
     restaures: List[Deplacement] = []
     octets = 0
@@ -177,6 +244,7 @@ def annuler_rangement(journal: JournalRangement) -> JournalRangement:
                 raise FileExistsError(errno.EEXIST, "l'emplacement d'origine est déjà occupé")
             dst.parent.mkdir(parents=True, exist_ok=True)
             deplacer_fichier(src, dst)
+            nettoyer_dossiers_vides(src)
             restaures.append(Deplacement(str(src), str(dst), dep.taille, dep.categorie))
             octets += dep.taille
         except OSError as e:
