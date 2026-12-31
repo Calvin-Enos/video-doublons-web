@@ -100,7 +100,8 @@ html, body, #app {
   border-radius: 8px !important;
   box-shadow: none !important;
   font-family: "Segoe UI", system-ui, sans-serif !important;
-  max-width: 320px !important;
+  min-width: 360px !important;
+  max-width: 380px !important;
 }
 
 .driver-popover-title {
@@ -115,10 +116,27 @@ html, body, #app {
   font-size: 14px !important;
 }
 
+.driver-popover-footer {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: flex-start !important;
+  gap: 10px !important;
+  flex-wrap: nowrap !important;
+}
+
 .driver-popover-progress-text {
+  flex: 0 0 auto !important;
+  white-space: nowrap !important;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace !important;
   color: var(--ink) !important;
   font-size: 12px !important;
+}
+
+.driver-popover-navigation-btns {
+  display: flex !important;
+  flex: 0 0 auto !important;
+  gap: 6px !important;
+  margin-left: auto !important;
 }
 
 .driver-popover-close-btn {
@@ -131,14 +149,24 @@ html, body, #app {
   line-height: 24px !important;
 }
 
-.driver-popover-footer-btn,
-.driver-popover-passer-btn {
+.driver-popover-footer-btn {
   border: 1px solid var(--ink) !important;
   border-radius: 4px !important;
   padding: 6px 10px !important;
   font-size: 14px !important;
   color: var(--ink) !important;
   background: transparent !important;
+}
+
+.driver-popover-passer-btn {
+  flex: 0 0 auto !important;
+  border: 0 !important;
+  border-radius: 4px !important;
+  padding: 6px 4px !important;
+  font-size: 14px !important;
+  color: var(--ink) !important;
+  background: transparent !important;
+  cursor: pointer !important;
 }
 
 .driver-popover-next-btn {

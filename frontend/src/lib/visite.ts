@@ -39,7 +39,7 @@ export function lancerVisite() {
         passer.className = "driver-popover-passer-btn";
         passer.textContent = "Passer";
         passer.addEventListener("click", () => moteur.destroy());
-        popover.footer.insertBefore(passer, popover.footerButtons);
+        popover.progress.insertAdjacentElement("afterend", passer);
       }
     },
     onDestroyed: () => localStorage.setItem(CLE, "1"),
