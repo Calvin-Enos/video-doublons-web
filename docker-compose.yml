@@ -1,0 +1,26 @@
+services:
+  doublons:
+    build: .
+    image: video-doublons-web
+    ports:
+      - "8080:8080"
+    environment:
+      VIDEO_DOUBLONS_RACINES: /videos
+      VIDEO_DOUBLONS_CACHE: /cache
+      VIDEO_DOUBLONS_FRONT: /app/frontend
+      VIDEO_DOUBLONS_HOTE: 0.0.0.0
+      VIDEO_DOUBLONS_PORT: "8080"
+    volumes:
+      - ${VIDEO_DOUBLONS_VIDEOS:-./videos}:/videos:ro
+      - ${VIDEO_DOUBLONS_VIDEOS:-./videos}/_doublons:/videos/_doublons
+      - doublons-cache:/cache
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/api/sante')"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    restart: unless-stopped
+
+volumes:
+  doublons-cache:

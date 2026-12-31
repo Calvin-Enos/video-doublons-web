@@ -27,3 +27,38 @@ jobs:
         run: python -m pytest
         env:
           VIDEO_DOUBLONS_SOURCE: ${{ github.workspace }}/.video-doublons-src
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Tester et compiler le dashboard
+        working-directory: frontend
+        run: npm ci && npm test && npm run build
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Construire l'image
+        run: docker build -t video-doublons-web .
+
+      - name: Démarrer le service et vérifier la santé
+        run: |
+          mkdir -p videos/_doublons
+          chmod -R a+rwX videos/_doublons
+          docker compose up -d
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8080/api/sante; then
+              curl -fsS -o /dev/null http://127.0.0.1:8080/
+              docker compose ps
+              exit 0
+            fi
+            sleep 2
+          done
+          docker compose logs
+          exit 1
+
