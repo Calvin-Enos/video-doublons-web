@@ -43,11 +43,17 @@ export function formaterScore(score: number): string {
   return `${FORMAT_ENTIER.format(Math.round(pourcent))} %`;
 }
 
+export const ORDRE_CATEGORIES = ["copie exacte", "doublon", "extrait", "peut-être coupée", "à vérifier", "conservé"];
+
 export function cheminRelatif(chemin: string, racine: string): string {
   if (racine && chemin.startsWith(racine)) {
     return chemin.slice(racine.length).replace(/^[\\/]/, "") || chemin;
   }
   return chemin.split(/[/\\]/).pop() || chemin;
+}
+
+export function separateurChemin(chemin: string): string {
+  return chemin.includes("\\") ? "\\" : "/";
 }
 
 export function tronquerMilieu(texte: string, max = 42): string {

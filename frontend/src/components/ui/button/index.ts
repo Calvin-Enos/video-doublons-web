@@ -4,15 +4,15 @@ import { cva } from 'class-variance-authority'
 export { default as Button } from './Button.vue'
 
 export const buttonVariants = cva(
-  'focus-visible:border-ring focus-visible:ring-ring/50 aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive dark:aria-invalid:border-destructive/50 rounded-lg border border-transparent bg-clip-padding text-sm font-medium focus-visible:ring-3 aria-invalid:ring-3 active:not-aria-[haspopup]:translate-y-px [&_svg:not([class*=size-])]:size-4 group/button inline-flex shrink-0 items-center justify-center whitespace-nowrap transition-all outline-none select-none disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0',
+  'focus-visible:border-ring focus-visible:ring-ring/50 aria-invalid:ring-destructive/20 aria-invalid:border-destructive rounded-lg border border-transparent bg-clip-padding text-sm font-medium focus-visible:ring-3 aria-invalid:ring-3 active:not-aria-[haspopup]:translate-y-px [&_svg:not([class*=size-])]:size-4 group/button inline-flex shrink-0 items-center justify-center whitespace-nowrap transition-all outline-none select-none disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0',
   {
     variants: {
       variant: {
-        default: 'bg-[var(--ink)] text-[var(--ivory)] hover:opacity-90 dark:bg-[var(--amber)] dark:text-[var(--ink)]',
-        outline: 'border-[var(--bordure-surface)] bg-transparent text-[var(--texte-surface)] hover:bg-[var(--survol)]',
+        default: 'bouton-principal bg-[var(--ink)] text-[var(--ivory)] hover:opacity-90',
+        outline: 'border-[var(--bordure-surface)] bg-[var(--surface-carte)] text-[var(--texte-surface)] hover:bg-[var(--survol)]',
         secondary: 'border border-[var(--bordure-surface)] bg-[var(--surface-carte)] text-[var(--texte-surface)] hover:bg-[var(--survol)]',
-        ghost: 'text-[var(--texte-surface)] hover:bg-[var(--survol)] dark:text-[var(--ivory)]',
-        destructive: 'bg-destructive/10 hover:bg-destructive/20 focus-visible:ring-destructive/20 dark:focus-visible:ring-destructive/40 dark:bg-destructive/20 text-destructive focus-visible:border-destructive/40 dark:hover:bg-destructive/30',
+        ghost: 'text-[var(--texte-surface)] hover:bg-[var(--survol)]',
+        destructive: 'bg-destructive/10 hover:bg-destructive/20 focus-visible:ring-destructive/20 text-destructive focus-visible:border-destructive/40',
         link: 'text-primary underline-offset-4 hover:underline',
       },
       size: {

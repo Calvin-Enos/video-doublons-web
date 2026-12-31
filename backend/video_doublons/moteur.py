@@ -252,8 +252,13 @@ class Moteur:
             if getattr(resultat, "_a_ranger", None) is None:
                 raise ValueError("résultat de comparaison incomplet : relancer comparer_dossiers")
             choisis, _gardes = planifier_rangement(resultat, chemins, conserves)
-            return ranger_doublons(choisis, Path(resultat.dossier_b), seulement_sous=Path(resultat.dossier_b),
-                                   ctx=ctx, annulation=annulation)
+            return ranger_doublons(
+                choisis,
+                Path(resultat.dossier_b),
+                ctx=ctx,
+                annulation=annulation,
+                racines=[Path(resultat.dossier_a), Path(resultat.dossier_b)],
+            )
         if getattr(resultat, "_doublons", None) is None:
             raise ValueError("résultat d'analyse incomplet : relancer analyser")
         choisis, _gardes = planifier_rangement(resultat, chemins, conserves)

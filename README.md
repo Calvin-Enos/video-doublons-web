@@ -1,6 +1,6 @@
 # Doublons vidéo — version web
 
-Version web de l’outil console [video-doublons](https://github.com/Calvin-Enos/video-doublons). Le moteur compare les vidéos d’après leur contenu (empreinte sonore Chromaprint et images clés), sans tenir compte du nom, de la date ni du format. Rien n’est jamais supprimé : les doublons peuvent être rangés dans `_doublons`, puis restaurés.
+Version web de l’outil console [video-doublons](https://github.com/Calvin-Enos/video-doublons). Le moteur compare les vidéos d’après leur contenu (empreinte sonore Chromaprint et images clés), sans tenir compte du nom, de la date ni du format. Rien n’est jamais supprimé : les doublons vont dans un seul dossier `_doublons` à la racine de l’analyse, puis peuvent être restaurés.
 
 Ce dépôt est distinct de `video-doublons`. L’outil console reste la référence de la logique de détection. Pour le rangement, la version web garde la meilleure définition, puis la durée, le débit et le poids ; la console garde la version la plus légère.
 
@@ -125,7 +125,7 @@ set "VIDEO_DOUBLONS_VIDEOS=D:\Videos"
 docker-up.bat
 ```
 
-Le service écoute `http://localhost:8080`. Les racines vidéo sont montées en lecture-écriture : le navigateur peut y déposer des fichiers, et le rangement déplace les doublons dans `_doublons`. Le cache reste dans un volume séparé.
+Le service écoute `http://localhost:8080`. Les racines vidéo sont montées en lecture-écriture : le navigateur peut y déposer des fichiers, et le rangement déplace les doublons dans le `_doublons` de la racine analysée. Le cache reste dans un volume séparé.
 
 Le processus ne reste pas root. Au démarrage, l’entrée du conteneur prend `PUID` et `PGID` du fichier `.env`, puis lance l’API avec ces identifiants. Ils doivent correspondre au propriétaire du dossier vidéo :
 
@@ -162,8 +162,6 @@ L’API refuse tout chemin hors des racines, y compris après résolution d’un
 
 ![Comparaison côte à côte](docs/captures/dashboard_comparaison.png)
 
-![Mode sombre](docs/captures/dashboard_sombre.png)
-
 ![Simulation de rangement](docs/captures/dashboard_rangement.png)
 
 ![Visite guidée](docs/captures/dashboard_visite.png)
@@ -179,7 +177,7 @@ Le dashboard permet de :
 - basculer entre galerie et tableau ;
 - survoler une miniature pour l’aperçu animé ;
 - comparer deux lecteurs côte à côte ;
-- prévisualiser le rangement (`ancien chemin` vers `_doublons`) avant de confirmer, puis annuler ;
+- prévisualiser le rangement avant de confirmer, puis annuler ;
 - filtrer par dossier, catégorie et recherche ;
 - exporter le tableau en CSV.
 
@@ -221,7 +219,19 @@ cd frontend && npm ci && npm test && npm run build
 
 **Docker ne range rien, ou refuse d’écrire.** Le dossier vidéo est monté en lecture-écriture. Vérifier que `PUID` et `PGID` correspondent au propriétaire du dossier, et que `_doublons` est accessible en écriture pour ces identifiants.
 
-**Comment revenir en arrière ?** Utiliser « Annuler le rangement » dans le dashboard, ou remettre le contenu de `_doublons` à sa place.
+## Rangement dans `_doublons`
+
+Il y a un seul dossier `_doublons` à la racine de l’analyse. Il reprend l’arborescence d’origine. Par exemple, `<racine>\Saison 2024\lot 01\copie du voyage 01.mp4` va dans `<racine>\_doublons\Saison 2024\lot 01\copie du voyage 01.mp4`. Il n’y a pas de `_doublons` dans chaque sous-dossier.
+
+La racine est le dossier analysé. En comparaison A/B, chaque fichier va dans le `_doublons` de sa propre racine, A ou B.
+
+Si la destination existe déjà, le fichier reçoit un suffixe ` (2)`, ` (3)`, etc. La simulation signale ces conflits en tête, avec des chemins relatifs à la racine. Le nouveau chemin commence par `_doublons\`.
+
+L’annulation par lot remet chaque fichier à son chemin d’origine et supprime les dossiers vides créés sous `_doublons`.
+
+Les analyses suivantes ignorent tout dossier nommé `_doublons`, à tous les niveaux.
+
+**Comment revenir en arrière ?** Utiliser « Annuler le rangement » dans le dashboard. Chaque fichier retrouve son chemin d’origine.
 
 ## Licence
 

@@ -228,7 +228,8 @@ def creer_app(config: Optional[Config] = None) -> FastAPI:
     def apercu(job_id: str):
         resultat = resultat_termine(job_ou_404(job_id))
         plan = apercu_rangement(resultat)
-        verifier_ecriture_doublons(Path(plan["destination"]["chemin"]), config.racines)
+        for dest in plan.get("destinations") or [plan["destination"]]:
+            verifier_ecriture_doublons(Path(dest["chemin"]), config.racines)
         return plan
 
     @app.post("/api/jobs/{job_id}/rangement/apercu", summary="Aperçu du rangement pour une sélection",
@@ -239,7 +240,8 @@ def creer_app(config: Optional[Config] = None) -> FastAPI:
             plan = apercu_rangement(resultat, demande.chemins, demande.conserves)
         except RangementRefuse as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
-        verifier_ecriture_doublons(Path(plan["destination"]["chemin"]), config.racines)
+        for dest in plan.get("destinations") or [plan["destination"]]:
+            verifier_ecriture_doublons(Path(dest["chemin"]), config.racines)
         return plan
 
     @app.post("/api/jobs/{job_id}/ranger", summary="Ranger les doublons dans _doublons",
@@ -251,7 +253,8 @@ def creer_app(config: Optional[Config] = None) -> FastAPI:
             plan = apercu_rangement(resultat, demande.chemins, demande.conserves)
         except RangementRefuse as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
-        verifier_ecriture_doublons(Path(plan["destination"]["chemin"]), config.racines)
+        for dest in plan.get("destinations") or [plan["destination"]]:
+            verifier_ecriture_doublons(Path(dest["chemin"]), config.racines)
         if not demande.confirmer:
             return plan
         journal = moteur.ranger(resultat, chemins=demande.chemins, conserves=demande.conserves)

@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { ChevronDownIcon } from "@lucide/vue";
 import { Input } from "@/components/ui/input";
 
 const props = defineProps<{
@@ -11,13 +12,13 @@ const emit = defineEmits<{ "update:modelValue": [valeur: string] }>();
 
 const ouvert = ref(false);
 const recherche = ref("");
+const racine = ref<HTMLElement | null>(null);
 
 const libelle = computed(() => props.modelValue === "tous" ? "Tous les dossiers" : props.modelValue);
 
 const filtres = computed(() => {
   const q = recherche.value.trim().toLowerCase();
-  const liste = q ? props.dossiers.filter((d) => d.toLowerCase().includes(q)) : props.dossiers;
-  return liste;
+  return q ? props.dossiers.filter((d) => d.toLowerCase().includes(q)) : props.dossiers;
 });
 
 function choisir(valeur: string) {
@@ -25,23 +26,31 @@ function choisir(valeur: string) {
   ouvert.value = false;
   recherche.value = "";
 }
+
+function horsZone(ev: MouseEvent) {
+  if (racine.value && !racine.value.contains(ev.target as Node)) ouvert.value = false;
+}
+
+onMounted(() => window.addEventListener("mousedown", horsZone));
+onBeforeUnmount(() => window.removeEventListener("mousedown", horsZone));
 </script>
 
 <template>
-  <div class="relative w-full sm:w-64">
+  <div ref="racine" class="relative w-full sm:w-64">
     <button
       type="button"
-      class="flex h-9 w-full items-center justify-between border border-[var(--bordure-surface)] bg-[var(--surface)] px-2.5 text-left text-sm text-[var(--texte-surface)]"
+      data-slot="select-trigger"
+      class="flex h-9 w-full items-center justify-between gap-1.5 rounded-lg border border-[var(--bordure-surface)] bg-[var(--champ)] py-2 pr-2 pl-2.5 text-left text-sm text-[var(--texte-surface)]"
       aria-label="Filtrer par dossier"
       :aria-expanded="ouvert"
       @click="ouvert = !ouvert"
     >
       <span class="truncate font-mono">{{ libelle }}</span>
-      <span aria-hidden="true">▾</span>
+      <ChevronDownIcon class="size-4 shrink-0 text-[var(--texte-surface)]" />
     </button>
     <div
       v-if="ouvert"
-      class="absolute z-30 mt-1 max-h-64 w-full overflow-auto border border-[var(--bordure-surface)] bg-[var(--surface-carte)] p-2 text-[var(--texte-surface)]"
+      class="absolute z-30 mt-1 max-h-64 w-full overflow-auto rounded-lg border border-[var(--bordure-surface)] bg-[var(--surface-carte)] p-2 text-[var(--texte-surface)]"
     >
       <Input v-model="recherche" class="mb-2 h-9" placeholder="Chercher un dossier" aria-label="Chercher un dossier" />
       <button type="button" class="block w-full px-2 py-1 text-left text-sm hover:bg-[var(--survol)]" @click="choisir('tous')">Tous les dossiers</button>

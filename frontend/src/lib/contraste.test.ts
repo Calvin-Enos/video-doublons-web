@@ -24,6 +24,10 @@ describe("badge doublon", () => {
     expect(contraste("#c2410c", "#f7f1e6")).toBeGreaterThanOrEqual(4.5);
     expect(contraste("#7f1d1d", "#f7f1e6")).toBeGreaterThanOrEqual(4.5);
     expect(contraste("#f7f1e6", "#1e1a17")).toBeGreaterThanOrEqual(4.5);
+    expect(contraste("#1e1a17", "#e8962e")).toBeGreaterThanOrEqual(4.5);
+    expect(contraste("#1e1a17", "#f6b98a")).toBeGreaterThanOrEqual(4.5);
+    expect(contraste("#14532d", "#f7f1e6")).toBeGreaterThanOrEqual(4.5);
+    expect(contraste("#1e1a17", "#f6e27a")).toBeGreaterThanOrEqual(4.5);
     expect("#c2410c").not.toBe("#e8962e");
     expect("#c2410c").not.toBe("#7f1d1d");
   });
