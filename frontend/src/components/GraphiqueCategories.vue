@@ -36,7 +36,7 @@ const option = computed(() => {
         radius: ["46%", "68%"],
         center: ["50%", "44%"],
         avoidLabelOverlap: true,
-        label: { show: data.length > 1, color: texte, formatter: "{b}\n{c}" },
+        label: { show: false },
         data: data.length ? data : [{ name: "aucune", value: 1, itemStyle: { color: "#94a3b8" } }],
       },
     ],

@@ -79,22 +79,14 @@ def test_parite_categories_avec_outil_console(moteur, tmp_path, sources, monkeyp
     relations_w, _ = comparer_web(ctx, videos_w)
     bilan_w = construire_bilan(ctx, videos_w, relations_w)
 
-    cles_c = sorted(_cle(x, console.categorie, console.est_a_ranger) for x in doublons_c)
-    cles_w = sorted(_cle(x, categorie_doublon, est_a_ranger) for x in bilan_w["doublons"])
-    # categorie() console renvoie doublon pour une copie exacte ; on normalise des deux côtés
-    def normaliser(cles):
-        out = []
-        for chemin, ref, cat, ranger, prudence, diff in cles:
-            if diff == "copie exacte":
-                cat = "copie exacte"
-            elif cat == "coupée":
-                cat = "peut-être coupée"
-            out.append((chemin, ref, cat, ranger, prudence, diff))
-        return sorted(out)
-
-    assert normaliser(cles_c) == normaliser(cles_w)
+    # La console garde la plus légère ; le web garde la meilleure définition.
+    # La catégorie d'une copie dépend de la référence, donc on compare la détection,
+    # pas le fichier gardé ni le libellé calculé contre cette référence.
     genres_c = sorted((videos_c[r.a].chemin.name, videos_c[r.b].chemin.name, r.genre, r.note)
                       for r in relations_c)
     genres_w = sorted((videos_w[r.a].chemin.name, videos_w[r.b].chemin.name, r.genre, r.note)
                       for r in relations_w)
     assert genres_c == genres_w
+    membres_c = {videos_c[n].chemin.name for g in console.grouper(videos_c, relations_c) for n in g}
+    membres_w = {videos_w[n].chemin.name for g in bilan_w["groupes_idx"] for n in g}
+    assert membres_c == membres_w

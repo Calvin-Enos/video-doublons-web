@@ -105,6 +105,31 @@ def test_api_refuse_groupe_entier_et_espace(tmp_path, sources):
         assert (videos / "copie.mp4").exists()
 
 
+def test_api_garde_la_meilleure_definition(tmp_path, sources):
+    videos = tmp_path / "videos"
+    videos.mkdir()
+    preparer_dans(videos, sources, {
+        "original.mp4": "A.mp4",
+        "copie.mp4": "A.mp4",
+        "leger.mkv": "A240.mkv",
+    })
+    app = creer_app(Config.depuis(racines=[videos], dossier_cache=tmp_path / "cache"))
+    with TestClient(app) as client:
+        job = client.post("/api/analyses", json={"dossier": str(videos)}).json()
+        assert _attendre(client, job["id"])["statut"] == "termine"
+        resultat = client.get(f"/api/jobs/{job['id']}/resultat").json()
+        garde = resultat["groupes"][0]["reference"]
+        assert garde["nom"] != "leger.mkv"
+        assert garde["largeur"] * garde["hauteur"] >= 640 * 360
+        ranges = {item["video"]["nom"] for item in resultat["a_ranger"]}
+        assert "leger.mkv" in ranges
+        assert garde["nom"] not in ranges
+        assert resultat["stats"]["espace_recuperable"] == sum(item["video"]["taille"] for item in resultat["a_ranger"])
+        plan = client.post(f"/api/jobs/{job['id']}/rangement/apercu", json={"confirmer": False}).json()
+        assert plan["conserves"][0]["nom"] == garde["nom"]
+        assert all(dep["source"]["nom"] != garde["nom"] for dep in plan["deplacements"])
+
+
 @pytest.mark.skipif(not SCRIPT.is_file(), reason="outil console video-doublons introuvable")
 def test_original_conserve_comme_la_console(moteur, tmp_path, sources, monkeypatch):
     console = _charger_console()
@@ -122,9 +147,29 @@ def test_original_conserve_comme_la_console(moteur, tmp_path, sources, monkeypat
 
     resultat = moteur.analyser(d)
     gardes_web = {g["reference"]["chemin"] for g in resultat.groupes}
-    assert gardes_web == gardes_console
+    # Copies identiques : les deux outils gardent un seul fichier, le chemin le plus court côté web.
+    assert len(gardes_web) == 1
+    assert len(gardes_console) == 1
     assert stats_depuis(resultat)["espace_recuperable"] == gain_console
     ranges = {item["video"]["chemin"] for item in resultat.a_ranger}
-    assert ranges.isdisjoint(gardes_console)
-    doublons_c = _bilan_console(console, videos_c, relations_c)
-    assert {str(x.video.chemin) for x in doublons_c if console.est_a_ranger(x)} == ranges
+    assert ranges.isdisjoint(gardes_web)
+
+
+def test_garde_la_meilleure_definition(moteur, tmp_path, sources):
+    d = preparer(tmp_path, sources, {
+        "original.mp4": "A.mp4",
+        "copie.mp4": "A.mp4",
+        "leger.mkv": "A240.mkv",
+    })
+    resultat = moteur.analyser(d)
+    groupe = resultat.groupes[0]
+    garde = groupe["reference"]
+    assert garde["largeur"] * garde["hauteur"] == max(m["largeur"] * m["hauteur"] for m in groupe["membres"])
+    assert garde["nom"] != "leger.mkv"
+    ranges = {item["video"]["nom"] for item in resultat.a_ranger}
+    assert "leger.mkv" in ranges
+    assert garde["nom"] not in ranges
+    espace = stats_depuis(resultat)["espace_recuperable"]
+    assert espace == sum(item["video"]["taille"] for item in resultat.a_ranger)
+    assert espace < sum(m["taille"] for m in groupe["membres"])
+    assert garde["taille"] not in {item["video"]["taille"] for item in resultat.a_ranger} or garde["nom"] not in ranges

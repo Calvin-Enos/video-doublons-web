@@ -25,7 +25,8 @@ def test_rangement_puis_annulation(moteur, tmp_path, sources):
         assert not Path(dep.source).exists()
         assert Path(dep.destination).is_file()
         assert "_doublons" in dep.destination
-    assert (d / "sous" / "A 240p.mkv").exists() or (d / "A original.mp4").exists()
+    assert (d / "A original.mp4").exists()
+    assert not (d / "sous" / "A 240p.mkv").exists()
     retour = moteur.annuler(journal)
     assert not retour.erreurs
     assert (d / "A original.mp4").exists()
@@ -44,9 +45,9 @@ def test_pas_d_ecrasement(moteur, tmp_path, sources):
     resultat = moteur.analyser(d)
     journal = moteur.ranger(resultat)
     assert journal.deplacements
-    assert (dest / "copie.mp4").read_bytes() == b"deja"
-    assert (dest / "copie (2).mp4").is_file()
-    assert (d / "A original.mp4").exists()
+    assert (dest / "A original.mp4").read_bytes() == b"deja-aussi"
+    assert (dest / "A original (2).mp4").is_file()
+    assert (d / "copie.mp4").exists()
 
 
 def test_destination_libre_suffixe(tmp_path):
