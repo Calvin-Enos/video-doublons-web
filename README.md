@@ -149,8 +149,30 @@ Copiez `.env.example` vers `.env` et renseignez ces valeurs. Sous Windows avec D
 | `VIDEO_DOUBLONS_VIDEOS` | Dossier hôte monté dans Docker |
 | `PUID` / `PGID` | Identifiants du processus dans le conteneur, ceux du propriétaire des vidéos |
 | `TZ` | Fuseau horaire, `Africa/Porto-Novo` par défaut |
+| `VIDEO_DOUBLONS_IMPORT_TAILLE_MAX` | Taille maximale d’une vidéo importée, en octets |
+| `VIDEO_DOUBLONS_IMPORT_DOSSIER` | Sous-dossier d’import dans la racine, `imports` par défaut |
+| `VIDEO_DOUBLONS_IMPORT_TIMEOUT` | Délai d’un téléchargement URL, en secondes |
+| `VIDEO_DOUBLONS_IMPORT_REDIRECTIONS` | Nombre maximal de redirections d’une URL |
+| `VIDEO_DOUBLONS_IMPORT_URL_PRIVEES` | `1` pour autoriser localhost et les IP privées, par exemple un NAS |
 
 L’API refuse tout chemin hors des racines, y compris après résolution d’un lien symbolique.
+
+## Importer des vidéos
+
+L’onglet **Importer des vidéos** ajoute des fichiers dans une racine autorisée, sans rien supprimer. La destination par défaut est `<racine>/imports/AAAA-MM-JJ/`. Un nom déjà pris reçoit le suffixe ` (2)`. Rien n’est écrit dans `_doublons`.
+
+- **Zone unique** : « Glisse tes vidéos ou un dossier ici, ou clique pour parcourir ». Le clic ouvre le sélecteur de fichiers vidéo en multi-sélection. Le lien **ou choisir un dossier** ouvre le sélecteur de dossier et garde l’arborescence relative. Le dépôt marche aussi sur toute la page, avec un voile ivory et une bordure amber en pointillés.
+- **URL** : juste sous la zone, une ou plusieurs URL HTTP(S) directes, une par ligne. Le serveur télécharge en flux, refuse les pages de streaming et les sites qui demandent yt-dlp. localhost et les adresses privées sont refusés, sauf `VIDEO_DOUBLONS_IMPORT_URL_PRIVEES=1` pour un NAS local.
+- **File commune** : fichiers, dossiers et URL rejoignent la même file d’import.
+- **Disque externe sous Windows** : branchez le disque, la clé USB ou ouvrez le partage réseau dans l’Explorateur. Le navigateur peut alors le lire. Les fichiers sont envoyés par morceaux de 8 Mo, avec reprise, vers le volume vidéo du serveur. Ce volume doit être accessible en lecture-écriture.
+
+L’envoi est limité par `VIDEO_DOUBLONS_IMPORT_TAILLE_MAX`. L’extension et la signature ffprobe sont vérifiées. La file montre la progression, le débit et le statut. L’option **Lancer l’analyse une fois l’import terminé** est cochée par défaut.
+
+![Onglet d’import](docs/captures/dashboard_import.png)
+
+![File d’import](docs/captures/dashboard_import_file.png)
+
+![Dépôt de fichiers](docs/captures/dashboard_import_depot.png)
 
 ## Dashboard
 

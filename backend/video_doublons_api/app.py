@@ -41,6 +41,7 @@ from .resultats import (
 )
 from .schemas import DemandeAnalyse, DemandeComparaison, DemandeRangement, JobResume, Page, Stats
 from .demo import resultat_demo
+from .import_videos import TAILLE_MORCEAU, MagasinImports
 from .miniatures import CacheMedias, generer_bande
 from .streaming import reponse_video
 
@@ -52,6 +53,10 @@ def creer_app(config: Optional[Config] = None) -> FastAPI:
     magasin = MagasinJobs(moteur, cache_medias, config.parallele_miniatures)
     decisions = Decisions(config.dossier_cache)
     historique = Historique(config.dossier_cache)
+    imports = MagasinImports(
+        config.dossier_cache, config.racines, config.import_taille_max, config.import_dossier,
+        config.import_timeout, config.import_redirections,
+    )
 
     app = FastAPI(
         title="Doublons vidéo",
@@ -99,7 +104,78 @@ def creer_app(config: Optional[Config] = None) -> FastAPI:
             "racines": [chemin_lisible(r) for r in config.racines],
             "cache": chemin_lisible(config.dossier_cache),
             "dossier_doublons": DOSSIER_DOUBLONS,
+            "import_taille_max": config.import_taille_max,
+            "import_dossier": config.import_dossier,
+            "import_morceau": TAILLE_MORCEAU,
         }
+
+    @app.post("/api/imports", summary="Ouvrir un import par morceaux", tags=["import"])
+    def creer_import(demande: Dict[str, Any]):
+        session = imports.creer(
+            str(demande.get("nom") or ""),
+            int(demande.get("taille") or 0),
+            demande.get("racine"),
+            str(demande.get("relatif") or ""),
+        )
+        return {
+            "id": session.id,
+            "offset": session.offset,
+            "taille": session.taille,
+            "morceau": TAILLE_MORCEAU,
+            "dossier": chemin_lisible(session.dossier),
+        }
+
+    @app.get("/api/imports/{import_id}", summary="Offset d'un import pour reprise", tags=["import"])
+    def lire_import(import_id: str):
+        session = imports.obtenir(import_id)
+        return {"id": session.id, "offset": session.offset, "taille": session.taille, "statut": session.statut}
+
+    @app.patch("/api/imports/{import_id}", summary="Envoyer un morceau", tags=["import"])
+    async def envoyer_morceau(import_id: str, request: Request):
+        brut = request.headers.get("upload-offset") or request.headers.get("Upload-Offset") or "0"
+        try:
+            offset = int(brut)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail="offset invalide") from e
+        donnees = await request.body()
+        session = imports.ecrire(import_id, offset, donnees)
+        return {"id": session.id, "offset": session.offset, "taille": session.taille}
+
+    @app.post("/api/imports/{import_id}/terminer", summary="Vérifier et ranger le fichier importé", tags=["import"])
+    def terminer_import(import_id: str):
+        return imports.terminer(import_id)
+
+    @app.delete("/api/imports/{import_id}", summary="Annuler un import", tags=["import"])
+    def annuler_import(import_id: str):
+        imports.annuler(import_id)
+        return {"statut": "annule"}
+
+    @app.post("/api/imports/url", summary="Télécharger des URL vidéo directes", tags=["import"])
+    def importer_urls(demande: Dict[str, Any]):
+        job = imports.lancer_urls(demande.get("urls") or [], demande.get("racine"))
+        return {"id": job.id, "statut": job.statut}
+
+    @app.get("/api/imports/url/{job_id}/evenements", summary="Progression d'un import URL (SSE)", tags=["import"])
+    async def evenements_import_url(job_id: str):
+        job = imports.jobs.get(job_id)
+        if job is None:
+            raise HTTPException(status_code=404, detail="import URL introuvable")
+
+        async def flux():
+            index = 0
+            while True:
+                lot = job.evenements[index:]
+                index = len(job.evenements)
+                for evenement in lot:
+                    yield f"event: {evenement['type']}\ndata: {json.dumps(evenement['donnees'], ensure_ascii=False)}\n\n"
+                if job.statut not in ("en_attente", "en_cours") and index >= len(job.evenements):
+                    break
+                await asyncio.sleep(0.05)
+
+        return StreamingResponse(flux(), media_type="text/event-stream", headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+        })
 
     @app.post("/api/analyses", summary="Lancer une analyse", tags=["jobs"], response_model=JobResume)
     def lancer_analyse(demande: DemandeAnalyse):
