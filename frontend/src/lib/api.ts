@@ -86,4 +86,13 @@ export const api = {
     }).then(lire),
   annulerRangement: (id: string) =>
     fetch(`/api/jobs/${id}/rangement/annuler`, { method: "POST" }).then(lire),
+  conserver: (id: string, groupe: string, chemin: string) =>
+    fetch(`/api/jobs/${id}/groupes/conserver`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ groupe, chemin }),
+    }).then(lire),
+  meilleureResolution: (id: string) => fetch(`/api/jobs/${id}/meilleure-resolution`).then(lire),
+  rangements: () => fetch("/api/rangements").then(lire),
+  annulerLot: (id: string) => fetch(`/api/rangements/${id}/annuler`, { method: "POST" }).then(lire),
 };

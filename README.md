@@ -157,7 +157,7 @@ Ouvrir http://127.0.0.1:8000
 1. **Analyser** un dossier autorisé, ou comparer deux dossiers A/B. La progression s’affiche, et l’analyse peut être annulée.
 2. **Importer** seulement ce qui n’est pas déjà sur un disque accessible. Voir « Importer des vidéos ».
 3. **Ranger** les doublons. La simulation montre les déplacements avant confirmation. Tout va dans un seul `_doublons` à la racine analysée, en gardant l’arborescence. Exemple : `Saison 2024\lot 01\copie.mp4` devient `_doublons\Saison 2024\lot 01\copie.mp4`.
-4. **Annuler** le dernier rangement depuis le dashboard. Chaque fichier reprend son chemin d’origine.
+4. **Annuler** un rangement depuis le panneau Historique, lot par lot. Chaque fichier reprend son chemin d’origine.
 
 Les analyses ignorent tout dossier nommé `_doublons`.
 
@@ -172,6 +172,10 @@ Si les vidéos sont déjà sur un disque, n’importez rien : saisissez le chemi
 ![Onglet d’import](docs/captures/dashboard_import.png)
 
 ![Simulation de rangement](docs/captures/dashboard_rangement.png)
+
+![Historique des rangements](docs/captures/dashboard_historique.png)
+
+![Meilleure résolution](docs/captures/dashboard_resolution.png)
 
 ## Variables
 
