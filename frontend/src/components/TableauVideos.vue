@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, h, ref } from "vue";
+import { ChevronDown, ChevronRight } from "lucide-vue-next";
 import {
   FlexRender,
   getCoreRowModel,
@@ -14,6 +15,7 @@ import { ArrowUpDown, Columns3 } from "lucide-vue-next";
 import BadgeCategorie from "./BadgeCategorie.vue";
 import CheminFichier from "./CheminFichier.vue";
 import { Button } from "@/components/ui/button";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   DropdownMenu,
@@ -21,15 +23,48 @@ import {
   DropdownMenuContent,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { formaterDuree, formaterTaille, pluriel } from "@/lib/utils";
+import { formaterDuree, formaterNombre, formaterTaille, pluriel } from "@/lib/utils";
 import type { LigneGroupe } from "@/lib/groupes";
 
 const props = defineProps<{ lignes: LigneGroupe[] }>();
+const montrerUniques = ref(false);
+const lignesTable = computed(() =>
+  montrerUniques.value
+    ? props.lignes
+    : props.lignes.filter((l) => l.categorie !== "unique" && l.categorie !== "à vérifier"),
+);
+const nbUniques = computed(() => props.lignes.filter((l) => l.categorie === "unique" || l.categorie === "à vérifier").length);
 const emit = defineEmits<{ selection: [chemins: string[]]; ranger: [] }>();
 
 const tri = ref<SortingState>([]);
 const visibles = ref<VisibilityState>({});
 const selection = ref<Record<string, boolean>>({});
+const taillePage = ref(50);
+const replies = ref<Record<string, boolean>>({});
+
+const groupesTable = computed(() => {
+  const ordre: string[] = [];
+  const paquets = new Map<string, LigneGroupe[]>();
+  for (const ligne of lignesTable.value) {
+    const cle = ligne.categorie === "unique" || ligne.categorie === "à vérifier"
+      ? "uniques"
+      : ligne.reference.chemin;
+    if (!paquets.has(cle)) {
+      paquets.set(cle, []);
+      ordre.push(cle);
+    }
+    paquets.get(cle)!.push(ligne);
+  }
+  return ordre.map((cle, index) => ({
+    cle,
+    titre: cle === "uniques" ? "Vidéos uniques" : `Groupe ${index + 1}`,
+    lignes: paquets.get(cle) || [],
+  }));
+});
+
+function basculerGroupe(cle: string) {
+  replies.value = { ...replies.value, [cle]: !replies.value[cle] };
+}
 
 const libelles: Record<string, string> = {
   miniature: "Aperçu",
@@ -103,7 +138,7 @@ const colonnes: ColumnDef<LigneGroupe>[] = [
 
 const table = useVueTable({
   get data() {
-    return props.lignes;
+    return lignesTable.value;
   },
   columns: colonnes,
   state: {
@@ -112,6 +147,7 @@ const table = useVueTable({
     get rowSelection() { return selection.value; },
   },
   enableRowSelection: true,
+  getRowId: (row) => row.video.chemin,
   onSortingChange: (u) => { tri.value = typeof u === "function" ? u(tri.value) : u; },
   onColumnVisibilityChange: (u) => { visibles.value = typeof u === "function" ? u(visibles.value) : u; },
   onRowSelectionChange: (u) => {
@@ -121,12 +157,13 @@ const table = useVueTable({
   getCoreRowModel: getCoreRowModel(),
   getSortedRowModel: getSortedRowModel(),
   getPaginationRowModel: getPaginationRowModel(),
+  initialState: { pagination: { pageSize: 50 } },
 });
 
 const colonnesMasquables = computed(() => table.getAllLeafColumns().filter((c) => c.getCanHide()));
 const nbSelection = computed(() => table.getSelectedRowModel().rows.length);
-const debutPage = computed(() => props.lignes.length ? table.getState().pagination.pageIndex * table.getState().pagination.pageSize + 1 : 0);
-const finPage = computed(() => Math.min(props.lignes.length, (table.getState().pagination.pageIndex + 1) * table.getState().pagination.pageSize));
+const debutPage = computed(() => lignesTable.value.length ? table.getState().pagination.pageIndex * table.getState().pagination.pageSize + 1 : 0);
+const finPage = computed(() => Math.min(lignesTable.value.length, (table.getState().pagination.pageIndex + 1) * table.getState().pagination.pageSize));
 
 function exporterCsv() {
   const lignes = table.getRowModel().rows.map((r) => r.original);
@@ -150,7 +187,16 @@ defineExpose({ exporterCsv });
 
 <template>
   <div class="space-y-3">
-    <div class="flex justify-end">
+    <div class="flex items-center justify-between gap-2">
+      <button
+        v-if="nbUniques"
+        type="button"
+        class="border border-[var(--bordure-surface)] px-2 py-0.5 font-mono text-[12px] text-[var(--texte-surface)]"
+        :class="montrerUniques ? 'bg-[var(--amber)] text-[var(--ink)]' : 'bg-[var(--surface-carte)]'"
+        @click="montrerUniques = !montrerUniques"
+      >
+        {{ montrerUniques ? "Masquer les uniques" : "Afficher les uniques" }} · {{ formaterNombre(nbUniques) }}
+      </button>
       <DropdownMenu>
         <DropdownMenuTrigger as-child>
           <Button variant="outline" size="sm"><Columns3 /> Colonnes</Button>
@@ -168,14 +214,14 @@ defineExpose({ exporterCsv });
       </DropdownMenu>
     </div>
 
-    <div v-if="nbSelection" class="sticky bottom-3 z-10 flex items-center justify-between rounded-lg border bg-card px-3 py-2 text-sm shadow-md">
+    <div v-if="nbSelection" class="sticky top-2 z-20 flex items-center justify-between border border-[var(--bordure-surface)] bg-[var(--surface-carte)] px-3 py-2 text-sm text-[var(--texte-surface)]">
       <span>{{ pluriel(nbSelection, "ligne sélectionnée", "lignes sélectionnées") }}</span>
       <Button size="sm" @click="emit('ranger')">Ranger la sélection</Button>
     </div>
 
-    <div class="overflow-x-auto rounded-xl border">
+    <div class="overflow-x-auto border border-[var(--bordure-surface)] bg-[var(--surface-carte)] text-[var(--texte-surface)]">
       <table class="w-full text-left text-sm">
-        <thead class="bg-[var(--ink)] text-[var(--ivory)]">
+        <thead class="sticky top-0 z-10 bg-[var(--ink)] text-[var(--ivory)]">
           <tr v-for="groupe in table.getHeaderGroups()" :key="groupe.id">
             <th v-for="entete in groupe.headers" :key="entete.id" class="px-3 py-2 font-medium">
               <button
@@ -185,28 +231,47 @@ defineExpose({ exporterCsv });
                 @click="entete.column.getToggleSortingHandler()?.($event)"
               >
                 <FlexRender :render="entete.column.columnDef.header" :props="entete.getContext()" />
-                <ArrowUpDown class="size-3.5 text-muted-foreground" />
+                <ArrowUpDown class="size-3.5" />
               </button>
               <FlexRender v-else-if="!entete.isPlaceholder" :render="entete.column.columnDef.header" :props="entete.getContext()" />
             </th>
           </tr>
         </thead>
         <tbody>
-          <tr
-            v-for="ligne in table.getRowModel().rows"
-            :key="ligne.id"
-            class="border-t odd:bg-muted/30 hover:bg-muted/70"
-          >
-            <td v-for="cellule in ligne.getVisibleCells()" :key="cellule.id" class="px-3 py-2 align-top">
-              <FlexRender :render="cellule.column.columnDef.cell" :props="cellule.getContext()" />
-            </td>
-          </tr>
+          <template v-for="paquet in groupesTable" :key="paquet.cle">
+            <tr class="border-t border-[var(--bordure-surface)] bg-[var(--surface)]">
+              <td :colspan="table.getVisibleLeafColumns().length" class="px-3 py-2">
+                <button type="button" class="inline-flex items-center gap-2 font-medium" @click="basculerGroupe(paquet.cle)">
+                  <ChevronRight v-if="replies[paquet.cle]" class="size-4" />
+                  <ChevronDown v-else class="size-4" />
+                  {{ paquet.titre }} · {{ pluriel(paquet.lignes.length, "vidéo") }}
+                </button>
+              </td>
+            </tr>
+            <tr
+              v-for="ligne in replies[paquet.cle] ? [] : table.getRowModel().rows.filter((r) => paquet.lignes.some((l) => l.video.chemin === r.original.video.chemin))"
+              :key="ligne.id"
+              class="border-t border-[var(--bordure-surface)] hover:bg-[var(--survol)]"
+            >
+              <td v-for="cellule in ligne.getVisibleCells()" :key="cellule.id" class="px-3 py-2 align-top">
+                <FlexRender :render="cellule.column.columnDef.cell" :props="cellule.getContext()" />
+              </td>
+            </tr>
+          </template>
         </tbody>
       </table>
     </div>
     <div class="flex items-center justify-between text-sm">
-      <span>{{ debutPage }}–{{ finPage }} sur {{ props.lignes.length }}</span>
-      <div class="flex gap-2">
+      <span>{{ formaterNombre(debutPage) }}–{{ formaterNombre(finPage) }} sur {{ formaterNombre(lignesTable.length) }}</span>
+      <div class="flex items-center gap-2">
+        <Select :model-value="String(taillePage)" @update:model-value="(v) => { taillePage = Number(v); table.setPageSize(Number(v)); }">
+          <SelectTrigger class="w-28" aria-label="Taille de page"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="25">25</SelectItem>
+            <SelectItem value="50">50</SelectItem>
+            <SelectItem value="100">100</SelectItem>
+          </SelectContent>
+        </Select>
         <Button variant="outline" size="sm" :disabled="!table.getCanPreviousPage()" @click="table.previousPage()">Précédent</Button>
         <Button variant="outline" size="sm" :disabled="!table.getCanNextPage()" @click="table.nextPage()">Suivant</Button>
       </div>

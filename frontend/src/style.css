@@ -18,9 +18,9 @@
   --muet: #6f675c;
   --trait: #e4dccf;
   --accent: oklch(0.97 0 0);
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
+  --background: #f7f1e6;
+  --foreground: #1e1a17;
+  --card: #f7f1e6;
   --card-foreground: oklch(0.145 0 0);
   --popover: oklch(1 0 0);
   --popover-foreground: oklch(0.145 0 0);
@@ -52,20 +52,20 @@
 }
 
 .dark {
-  --fond: #141210;
-  --carte: #1e1b18;
-  --texte: #f4efe6;
-  --muet: #b3aa9c;
-  --trait: #3a342c;
+  --fond: #1e1a17;
+  --carte: #1e1a17;
+  --texte: #f7f1e6;
+  --muet: #f6b98a;
+  --trait: #f6b98a;
   --accent: oklch(0.269 0 0);
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
+  --background: #1e1a17;
+  --foreground: #f7f1e6;
+  --card: #1e1a17;
+  --card-foreground: #f7f1e6;
+  --popover: #1e1a17;
+  --popover-foreground: #f7f1e6;
+  --primary: #f7f1e6;
+  --primary-foreground: #1e1a17;
   --secondary: oklch(0.269 0 0);
   --secondary-foreground: oklch(0.985 0 0);
   --muted: oklch(0.269 0 0);
@@ -107,9 +107,33 @@ html, body, #app {
 
 .dark .sur-titre { color: var(--ivory); }
 
+.dark .badge-statut {
+  border-color: var(--bordure-surface);
+  color: var(--ivory);
+}
+
+.driver-popover {
+  background: var(--ivory);
+  color: var(--ink);
+  border: 1px solid var(--ink);
+}
+.dark .driver-popover {
+  background: var(--ink);
+  color: var(--ivory);
+  border-color: var(--apricot);
+}
+
 .chemin-mono {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: var(--texte-14);
+}
+
+.badge-doublon {
+  background-color: #c2410c;
+  color: #f7f1e6;
+  opacity: 1;
+  mix-blend-mode: normal;
+  filter: none;
 }
 
 body {
@@ -165,7 +189,12 @@ body {
     @apply border-border outline-ring/50;
   }
   body {
-    @apply bg-background text-foreground;
-    @apply font-sans;
+    background: var(--ivory);
+    color: var(--ink);
+    font-family: "Segoe UI", system-ui, sans-serif;
+  }
+  .dark body {
+    background: var(--ink);
+    color: var(--ivory);
   }
 }

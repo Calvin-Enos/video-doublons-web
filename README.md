@@ -10,7 +10,7 @@ Ce dépôt est distinct de `video-doublons`. L’outil console reste la référe
 2. **API FastAPI** : analyses en tâche de fond, progression en direct, streaming vidéo HTTP Range, actions ranger / annuler.
 3. **Miniatures et aperçus** au survol, générés avec ffmpeg et mis en cache.
 4. **Dashboard Vue 3** : statistiques, galerie, tableau, comparaison côte à côte, rangement.
-   Le parallélisme est automatique. Les groupes peuvent être ignorés ou corrigés, et chaque rangement reste annulable par lot. `/?demo=1` affiche un jeu simulé d’environ 1 000 vidéos.
+   Le parallélisme est automatique. Les groupes peuvent être ignorés ou corrigés, et chaque rangement reste annulable par lot. `/?demo=1` affiche un jeu simulé d’environ 1 000 vidéos. La visite guidée se relance avec le bouton « ? ». Raccourcis : J/K, 1–9, R, I, Espace, ?.
 5. **Image Docker** et compose : service sur `http://localhost:8080`.
 6. **Kit de lancement** Windows / Linux et documentation.
 
@@ -166,12 +166,16 @@ L’API refuse tout chemin hors des racines, y compris après résolution d’un
 
 ![Simulation de rangement](docs/captures/dashboard_rangement.png)
 
+![Visite guidée](docs/captures/dashboard_visite.png)
+
+![Aide clavier](docs/captures/dashboard_aide.png)
+
 ![Dashboard sur mobile](docs/captures/dashboard_mobile.png)
 
 Le dashboard permet de :
 
 - lancer une analyse ou une comparaison A/B, suivre la progression et annuler ;
-- voir les cartes de stats et le graphique par catégorie ;
+- voir les cartes de stats, la barre de catégories et les pilules de filtre ;
 - basculer entre galerie et tableau ;
 - survoler une miniature pour l’aperçu animé ;
 - comparer deux lecteurs côte à côte ;

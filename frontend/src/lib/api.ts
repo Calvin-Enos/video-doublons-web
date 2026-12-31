@@ -9,6 +9,9 @@ export type Video = {
   largeur: number;
   hauteur: number;
   codec: string;
+  debit?: number;
+  date?: string;
+  bande?: string;
   flux: string;
   miniature: string;
   apercu: string;

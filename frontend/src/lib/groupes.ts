@@ -51,6 +51,9 @@ export function construireGroupes(
   }
 
   const copies = new Map<string, Element>();
+  for (const groupe of resultat.groupes || []) {
+    for (const item of groupe.copies || []) copies.set(item.video.chemin, item);
+  }
   for (const item of [...(resultat.doublons || []), ...(resultat.extraits || []), ...(resultat.a_ranger || [])]) {
     copies.set(item.video.chemin, item);
   }

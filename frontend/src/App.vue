@@ -9,8 +9,10 @@ import CheminFichier from "@/components/CheminFichier.vue";
 import BadgeCategorie from "@/components/BadgeCategorie.vue";
 import ApercuSurvol from "@/components/ApercuSurvol.vue";
 import LecteurVideo from "@/components/LecteurVideo.vue";
-import GraphiqueCategories from "@/components/GraphiqueCategories.vue";
+import BarreCategories from "@/components/BarreCategories.vue";
+import ComboboxDossier from "@/components/ComboboxDossier.vue";
 import TableauVideos from "@/components/TableauVideos.vue";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -26,7 +28,9 @@ import {
 } from "@/components/ui/dialog";
 import { api, type Video } from "@/lib/api";
 import { construireGroupes, type LigneGroupe } from "@/lib/groupes";
-import { formaterDuree, formaterTaille, pluriel } from "@/lib/utils";
+import { cheminRelatif, formaterDate, formaterDuree, formaterNombre, formaterScore, formaterTaille, pluriel } from "@/lib/utils";
+import { lancerVisite, visiteDejaVue } from "@/lib/visite";
+import { actionDepuisTouche } from "@/lib/raccourcis";
 
 const CLE_DERNIERE = "video-doublons-derniere-analyse";
 
@@ -39,6 +43,10 @@ const dossierB = ref("");
 const internes = ref(false);
 const filtreStatut = ref("tous");
 const groupeActif = ref(1);
+const triGroupes = ref("espace");
+const toutSaufOriginal = ref(true);
+const selectionLignes = ref<Record<string, boolean>>({});
+const aideOuverte = ref(false);
 const jobId = ref("");
 const statut = ref("");
 const chargement = ref(false);
@@ -75,8 +83,7 @@ const lignesVisibles = computed(() => {
     });
   }
   return lignes.filter((ligne) => {
-    if (filtreCategorie.value === "uniques" && ligne.categorie !== "unique") return false;
-    if (filtreCategorie.value !== "toutes" && filtreCategorie.value !== "uniques" && ligne.categorie !== filtreCategorie.value) return false;
+    if (filtreCategorie.value !== "toutes" && ligne.categorie !== filtreCategorie.value) return false;
     if (filtreDossier.value !== "tous" && ligne.video.dossier !== filtreDossier.value) return false;
     if (q && !ligne.video.chemin.toLowerCase().includes(q)) return false;
     return true;
@@ -92,13 +99,94 @@ const groupesVisibles = computed(() => {
 });
 
 const uniquesVisibles = computed(() =>
-  lignesVisibles.value.filter((l) => l.categorie === "unique").map((l) => l.video),
+  lignesVisibles.value.filter((l) => l.categorie === "unique" || l.categorie === "à vérifier").map((l) => l.video),
 );
 
 const nbARanger = computed(() =>
   vueGroupes.value.groupes.reduce((n, g) => n + g.lignes.filter((l) => l.aRanger).length, 0)
   || (resultat.value?.a_ranger || []).length,
 );
+
+const comptesCategories = computed(() => {
+  const comptes: Record<string, number> = {};
+  for (const groupe of vueGroupes.value.groupes) {
+    for (const ligne of groupe.lignes) {
+      comptes[ligne.categorie] = (comptes[ligne.categorie] || 0) + 1;
+    }
+  }
+  for (const video of vueGroupes.value.uniques) {
+    const cat = (resultat.value?.a_verifier || []).some((item: any) => item.a?.chemin === video.chemin || item.b?.chemin === video.chemin) ? "à vérifier" : "unique";
+    comptes[cat] = (comptes[cat] || 0) + 1;
+  }
+  return comptes;
+});
+
+const groupesTraites = computed(() => resultat.value?.groupes_traites || 0);
+const groupesTotal = computed(() => resultat.value?.groupes_total || resultat.value?.stats?.nb_groupes || 0);
+const pourcentTraites = computed(() => groupesTotal.value ? (100 * groupesTraites.value) / groupesTotal.value : 0);
+
+function statutGroupe(numero: number) {
+  return resultat.value?.groupes?.[numero - 1]?.statut || "À traiter";
+}
+
+function filtrerCategorie(categorie: string) {
+  filtreCategorie.value = categorie;
+}
+
+const groupesTries = computed(() => {
+  const liste = [...groupesVisibles.value];
+  if (triGroupes.value === "copies") liste.sort((a, b) => b.lignes.length - a.lignes.length);
+  else if (triGroupes.value === "categorie") liste.sort((a, b) => (a.lignes[1]?.categorie || "").localeCompare(b.lignes[1]?.categorie || ""));
+  else liste.sort((a, b) => b.recuperable - a.recuperable);
+  return liste;
+});
+
+function racineCommune(groupe: { lignes: { video: { chemin: string } }[] }) {
+  const chemins = groupe.lignes.map((l) => l.video.chemin);
+  if (!chemins.length) return "";
+  let prefixe = chemins[0];
+  for (const chemin of chemins) {
+    while (prefixe && !chemin.startsWith(prefixe)) prefixe = prefixe.slice(0, -1);
+  }
+  return prefixe.replace(/[\\/][^\\/]*$/, "") || prefixe;
+}
+
+function categorieDominante(groupe: { lignes: { categorie: string; conserve: boolean }[] }) {
+  const comptes: Record<string, number> = {};
+  for (const ligne of groupe.lignes) {
+    if (ligne.conserve) continue;
+    comptes[ligne.categorie] = (comptes[ligne.categorie] || 0) + 1;
+  }
+  return Object.entries(comptes).sort((a, b) => b[1] - a[1])[0]?.[0] || "doublon";
+}
+
+function basculerSelection(chemin: string, valeur: boolean) {
+  selectionLignes.value = { ...selectionLignes.value, [chemin]: valeur };
+}
+
+function synchroniserSelection() {
+  const suivant: Record<string, boolean> = {};
+  for (const groupe of vueGroupes.value.groupes) {
+    for (const ligne of groupe.lignes) {
+      if (!ligne.conserve && toutSaufOriginal.value) suivant[ligne.video.chemin] = true;
+    }
+  }
+  selectionLignes.value = suivant;
+}
+
+function meilleurePixels(groupe: { lignes: { video: { largeur: number; hauteur: number } }[] }) {
+  return Math.max(...groupe.lignes.map((l) => l.video.largeur * l.video.hauteur));
+}
+
+function scoreDe(ligne: { video: { chemin: string } }) {
+  const copie = (resultat.value?.groupes || []).flatMap((g: any) => g.copies || []).find((c: any) => c.video.chemin === ligne.video.chemin);
+  return typeof copie?.score === "number" ? formaterScore(copie.score) : "—";
+}
+
+function raisonDe(ligne: { video: { chemin: string } }) {
+  const copie = (resultat.value?.groupes || []).flatMap((g: any) => g.copies || []).find((c: any) => c.video.chemin === ligne.video.chemin);
+  return copie?.raison || "son, images clés, durée";
+}
 
 const dossiers = computed(() => {
   const videos: Video[] = resultat.value?.type === "analyse"
@@ -155,6 +243,7 @@ function suivre(id: string) {
     if (job.statut === "termine") {
       resultat.value = await api.resultat(id);
       conserves.value = {};
+      synchroniserSelection();
       rangementFait.value = false;
       memoriser();
       toast.success("Analyse terminée");
@@ -192,6 +281,22 @@ async function annuler() {
 }
 
 async function preparerRangement(chemins?: string[]) {
+  if (jobId.value === "demo" && resultat.value) {
+    const copies = (resultat.value.groupes || []).flatMap((g: any) => g.copies || []);
+    const choisies = chemins?.length ? copies.filter((c: any) => chemins.includes(c.video.chemin)) : copies;
+    apercuPlan.value = {
+      nb: choisies.length,
+      octets: choisies.reduce((s: number, c: any) => s + c.video.taille, 0),
+      conflits: [{ source: choisies[0].video, destination_prevue: { chemin: choisies[0].video.chemin.replace("copie", "_doublons\\copie") }, destination: { chemin: choisies[0].video.chemin.replace("copie", "_doublons\\copie (2)") } }],
+      conserves: (resultat.value.groupes || []).map((g: any) => g.reference),
+      deplacements: choisies.slice(0, 12).map((c: any) => ({
+        source: c.video,
+        destination: { chemin: c.video.chemin.replace(/\\([^\\]+)$/, "\\_doublons\\$1") },
+      })),
+    };
+    dialogueOuvert.value = true;
+    return;
+  }
   if (!jobId.value) return;
   try {
     apercuPlan.value = await api.apercu(jobId.value, chemins, listeConserves.value);
@@ -252,7 +357,7 @@ function exporterRapport() {
 }
 
 function morceauxDestination(chemin: string) {
-  const marque = "_doublons/";
+  const marque = chemin.includes("_doublons\\") ? "_doublons\\" : "_doublons/";
   const i = chemin.indexOf(marque);
   if (i < 0) return { avant: chemin, milieu: "", apres: "" };
   return { avant: chemin.slice(0, i), milieu: marque, apres: chemin.slice(i + marque.length) };
@@ -268,32 +373,72 @@ onMounted(async () => {
   if (new URLSearchParams(location.search).get("demo") === "1") {
     resultat.value = await api.demo();
     jobId.value = "demo";
+    synchroniserSelection();
+    if (!visiteDejaVue()) lancerVisite();
   }
+  window.addEventListener("keydown", surTouche);
 });
+
+function surTouche(ev: KeyboardEvent) {
+  const cible = ev.target as HTMLElement | null;
+  if (cible && (cible.tagName === "INPUT" || cible.tagName === "TEXTAREA" || cible.isContentEditable)) return;
+  const action = actionDepuisTouche(ev.key);
+  if (!action) return;
+  if (action === "suivant") groupeActif.value += 1;
+  if (action === "precedent") groupeActif.value = Math.max(1, groupeActif.value - 1);
+  if (action === "ranger") preparerRangement();
+  if (action === "ignorer") ignorerGroupe({ numero: groupeActif.value });
+  if (action === "aide") aideOuverte.value = !aideOuverte.value;
+  if (typeof action === "object" && "original" in action) {
+    const groupe = vueGroupes.value.groupes.find((g) => g.numero === groupeActif.value);
+    const ligne = groupe?.lignes[action.original - 1];
+    if (groupe && ligne && resultat.value?.groupes) {
+      garderCelleCi(ligne, resultat.value.groupes[groupe.numero - 1].reference.chemin);
+    }
+  }
+  if (action === "lecture") {
+    const video = document.querySelector("video");
+    if (video) {
+      if (video.paused) void video.play();
+      else video.pause();
+    }
+  }
+}
+
+function rangerGroupe(groupe: { lignes: LigneGroupe[] }) {
+  const chemins = groupe.lignes.filter((l) => !l.conserve && selectionLignes.value[l.video.chemin]).map((l) => l.video.chemin);
+  void preparerRangement(chemins.length ? chemins : groupe.lignes.filter((l) => l.aRanger).map((l) => l.video.chemin));
+}
+
+function nbSelectionGroupe(groupe: { lignes: LigneGroupe[] }) {
+  return groupe.lignes.filter((l) => !l.conserve && selectionLignes.value[l.video.chemin]).length;
+}
 </script>
 
 <template>
   <TooltipProvider>
-    <div class="min-h-screen overflow-x-hidden bg-background text-foreground">
+    <div class="min-h-screen overflow-x-hidden bg-[var(--surface)] text-[var(--texte-surface)]">
       <Toaster position="bottom-right" :theme="sombre ? 'dark' : 'light'" rich-colors close-button />
-      <header class="border-b bg-card">
+      <header class="border-b border-[var(--bordure-surface)] bg-[var(--surface-carte)]">
         <div class="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-4">
           <div>
-            <p class="sur-titre">01 / Analyse</p>
             <h1 class="text-[28px] font-[650]">Tableau de bord</h1>
           </div>
-          <Button variant="outline" size="icon" :aria-label="sombre ? 'Mode clair' : 'Mode sombre'" @click="basculerTheme">
-            <Sun v-if="sombre" />
-            <Moon v-else />
-          </Button>
+          <div class="flex items-center gap-2">
+            <Button variant="outline" size="icon" aria-label="Relancer la visite" @click="lancerVisite">?</Button>
+            <Button variant="outline" size="icon" :aria-label="sombre ? 'Mode clair' : 'Mode sombre'" @click="basculerTheme">
+              <Sun v-if="sombre" />
+              <Moon v-else />
+            </Button>
+          </div>
         </div>
       </header>
 
       <main class="mx-auto max-w-7xl space-y-6 px-4 py-6">
         <motion.div :initial="{ opacity: 0, y: 8 }" :animate="{ opacity: 1, y: 0 }">
-          <Card>
+          <Card class="border border-[var(--bordure-surface)] bg-[var(--surface-carte)] text-[var(--texte-surface)] shadow-none">
             <CardHeader>
-              <CardTitle class="text-[var(--ink)] dark:text-[var(--ivory)]">Lancer une analyse</CardTitle>
+              <p class="sur-titre">01 / Lancer une analyse</p>
             </CardHeader>
             <CardContent class="space-y-3">
               <Tabs v-model="mode">
@@ -341,43 +486,35 @@ onMounted(async () => {
           </CardContent>
         </Card>
 
-        <section v-if="resultat" class="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <Card>
-            <CardHeader class="flex flex-row items-center justify-between py-3">
-              <CardTitle class="text-sm text-[var(--ink)] dark:text-[var(--ivory)]">Vidéos analysées</CardTitle>
-              <Film class="size-4 text-[var(--ink)]" />
-            </CardHeader>
-            <CardContent class="pb-4"><p class="text-2xl font-semibold">{{ resultat.stats.nb_videos }}</p></CardContent>
-          </Card>
-          <Card class="border border-[var(--ink)] bg-[var(--apricot)] shadow-none">
-            <CardHeader class="flex flex-row items-center justify-between py-3">
-              <CardTitle class="text-sm text-[var(--ink)]">Groupes</CardTitle>
-              <Layers class="size-4 text-[var(--ink)]" />
-            </CardHeader>
-            <CardContent class="pb-4"><p class="text-2xl font-semibold">{{ resultat.stats.nb_groupes }}</p></CardContent>
-          </Card>
-          <Card class="border border-[var(--ink)] bg-[var(--amber)] shadow-none">
-            <CardHeader class="flex flex-row items-center justify-between py-3">
-              <CardTitle class="text-sm text-[var(--ink)]">Espace récupérable</CardTitle>
-              <HardDrive class="size-4 text-[var(--ink)]" />
-            </CardHeader>
-            <CardContent class="pb-4"><p class="text-2xl font-semibold">{{ formaterTaille(resultat.stats.espace_recuperable) }}</p></CardContent>
-          </Card>
+        <section v-if="resultat" class="w-full space-y-2">
+          <div class="grid w-full grid-cols-1 gap-2 sm:grid-cols-3">
+            <Card class="gap-1 border border-[var(--bordure-surface)] bg-[var(--surface-carte)] py-2 text-[var(--texte-surface)] shadow-none" size="sm">
+              <CardHeader class="flex flex-row items-center justify-between px-3 py-0">
+                <CardTitle class="text-sm">Vidéos analysées</CardTitle>
+                <Film class="size-4" />
+              </CardHeader>
+              <CardContent class="px-3 pb-1 pt-0"><p class="text-xl font-semibold leading-none">{{ formaterNombre(resultat.stats.nb_videos) }}</p></CardContent>
+            </Card>
+            <Card class="gap-1 border border-[var(--ink)] bg-[var(--apricot)] py-2 shadow-none" size="sm">
+              <CardHeader class="flex flex-row items-center justify-between px-3 py-0">
+                <CardTitle class="text-sm text-[var(--ink)]">Groupes</CardTitle>
+                <Layers class="size-4 text-[var(--ink)]" />
+              </CardHeader>
+              <CardContent class="px-3 pb-1 pt-0"><p class="text-xl font-semibold leading-none text-[var(--ink)]">{{ formaterNombre(resultat.stats.nb_groupes) }}</p></CardContent>
+            </Card>
+            <Card class="gap-1 border border-[var(--ink)] bg-[var(--amber)] py-2 shadow-none" size="sm">
+              <CardHeader class="flex flex-row items-center justify-between px-3 py-0">
+                <CardTitle class="text-sm text-[var(--ink)]">Espace récupérable</CardTitle>
+                <HardDrive class="size-4 text-[var(--ink)]" />
+              </CardHeader>
+              <CardContent class="px-3 pb-1 pt-0"><p class="text-xl font-semibold leading-none text-[var(--ink)]">{{ formaterTaille(resultat.stats.espace_recuperable) }}</p></CardContent>
+            </Card>
+          </div>
+          <p class="sur-titre pt-2">02 / Résultat</p>
+          <BarreCategories :comptes="comptesCategories" :actif="filtreCategorie" @filtre="filtrerCategorie" />
         </section>
-        <Card v-if="resultat">
-            <CardHeader class="py-3"><CardTitle class="text-sm text-[var(--ink)] dark:text-[var(--ivory)]">{{ resultat.groupes_traites || 0 }} / {{ resultat.groupes_total || resultat.stats.nb_groupes }} groupes traités</CardTitle></CardHeader>
-          <CardContent><GraphiqueCategories :donnees="resultat.stats.par_categorie" :sombre="sombre" /></CardContent>
-        </Card>
 
         <section v-if="resultat" class="space-y-4">
-          <div class="flex flex-wrap items-center gap-2 text-xs">
-            <span class="text-muted-foreground">Légende</span>
-            <BadgeCategorie categorie="conservé" />
-            <BadgeCategorie categorie="unique" />
-            <BadgeCategorie categorie="peut-être coupée" />
-            <BadgeCategorie categorie="doublon" :a-ranger="true" />
-            <BadgeCategorie categorie="copie exacte" />
-          </div>
 
           <div class="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
             <div class="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:items-center">
@@ -385,26 +522,7 @@ onMounted(async () => {
                 <Search class="pointer-events-none absolute top-2 left-2 size-4 text-muted-foreground" />
                 <Input v-model="recherche" class="pl-8" placeholder="Recherche" aria-label="Recherche" />
               </div>
-              <Select v-model="filtreDossier">
-                <SelectTrigger class="w-full sm:w-52" aria-label="Filtrer par dossier"><SelectValue placeholder="Tous les dossiers" /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="tous">Tous les dossiers</SelectItem>
-                  <SelectItem v-for="d in dossiers" :key="d" :value="d">{{ d }}</SelectItem>
-                </SelectContent>
-              </Select>
-              <Select v-model="filtreCategorie">
-                <SelectTrigger class="w-full sm:w-48" aria-label="Filtrer par catégorie"><SelectValue placeholder="Toutes catégories" /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="toutes">Toutes catégories</SelectItem>
-                  <SelectItem value="uniques">Uniques</SelectItem>
-                  <SelectItem value="conservé">conservé</SelectItem>
-                  <SelectItem value="copie exacte">copie exacte</SelectItem>
-                  <SelectItem value="doublon">doublon</SelectItem>
-                  <SelectItem value="peut-être coupée">peut-être coupée</SelectItem>
-                  <SelectItem value="extrait">extrait</SelectItem>
-                  <SelectItem value="à vérifier">à vérifier</SelectItem>
-                </SelectContent>
-              </Select>
+              <ComboboxDossier v-model="filtreDossier" :dossiers="dossiers" />
               <Select v-model="filtreStatut">
                 <SelectTrigger class="w-full sm:w-40" aria-label="Filtrer par statut"><SelectValue placeholder="Tous les statuts" /></SelectTrigger>
                 <SelectContent>
@@ -420,64 +538,109 @@ onMounted(async () => {
               </ToggleGroup>
             </div>
             <div class="flex flex-wrap gap-2">
-              <Button @click="preparerRangement()">Ranger les doublons ({{ nbARanger }})</Button>
+              <Button data-visite="ranger" @click="preparerRangement()">Ranger les doublons ({{ formaterNombre(nbARanger) }})</Button>
               <Button variant="outline" @click="exporterRapport">Exporter en CSV</Button>
               <Button v-if="rangementFait" variant="destructive" @click="annulerRangement">Annuler le rangement</Button>
             </div>
           </div>
 
-          <div v-if="vue === 'galerie'" class="grid gap-4 lg:grid-cols-[280px_1fr]">
-            <aside class="max-h-[70vh] overflow-auto border border-[var(--ink)] bg-[var(--ivory)] p-2 dark:bg-[var(--ink)]">
-              <p class="sur-titre mb-2">02 / Groupes</p>
+          <div v-if="vue === 'galerie'" class="grid gap-4 lg:grid-cols-[280px_minmax(0,1fr)]">
+            <aside data-visite="groupes" class="max-h-[70vh] min-w-0 overflow-auto border border-[var(--bordure-surface)] bg-[var(--surface-carte)] p-2 text-[var(--texte-surface)]">
+              <p class="sur-titre mb-2">03 / Groupes</p>
+              <p class="mb-1 text-sm">{{ formaterNombre(groupesTraites) }} / {{ formaterNombre(groupesTotal) }} groupes traités</p>
+              <div class="mb-2 h-2 w-full border border-[var(--bordure-surface)] bg-[var(--surface)]" role="progressbar" :aria-valuenow="groupesTraites" :aria-valuemax="groupesTotal" aria-label="Groupes traités">
+                <div class="h-full bg-[var(--amber)]" :style="{ width: pourcentTraites + '%' }" />
+              </div>
+              <Select v-model="triGroupes">
+                <SelectTrigger class="mb-2 w-full text-[var(--ink)]" aria-label="Trier les groupes"><SelectValue placeholder="Trier" /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="espace">Espace récupérable</SelectItem>
+                  <SelectItem value="copies">Nombre de copies</SelectItem>
+                  <SelectItem value="categorie">Catégorie</SelectItem>
+                </SelectContent>
+              </Select>
               <button
-                v-for="groupe in groupesVisibles"
+                v-for="groupe in groupesTries"
                 :key="groupe.conserve.chemin"
                 type="button"
-                class="mb-1 block w-full border border-[var(--ink)] px-2 py-2 text-left text-sm"
+                class="mb-1 block w-full border border-[var(--bordure-surface)] px-2 py-2 text-left text-sm"
                 :class="groupeActif === groupe.numero ? 'bg-[var(--amber)] text-[var(--ink)]' : ''"
                 @click="groupeActif = groupe.numero"
               >
-                Groupe {{ groupe.numero }} · {{ pluriel(groupe.lignes.length, "vidéo") }} · {{ formaterTaille(groupe.recuperable) }}
+                <span class="block">Groupe {{ groupe.numero }} · {{ pluriel(groupe.lignes.length, "vidéo") }} · {{ formaterTaille(groupe.recuperable) }}</span>
+                <span class="mt-1 flex flex-wrap gap-1">
+                  <span class="badge-statut inline-flex rounded-[var(--rayon-pilule)] border border-[var(--bordure-surface)] px-2 py-0.5 font-mono text-[12px] uppercase">{{ statutGroupe(groupe.numero) }}</span>
+                  <BadgeCategorie :categorie="categorieDominante(groupe)" />
+                </span>
               </button>
             </aside>
-            <div class="space-y-4">
-            <Card v-for="groupe in groupesVisibles.filter((g) => g.numero === groupeActif || !groupeActif)" :key="groupe.conserve.chemin" class="border border-[var(--ink)] shadow-none">
+            <div class="min-w-0 space-y-4">
+            <Card v-for="groupe in groupesVisibles.filter((g) => g.numero === groupeActif)" :key="groupe.conserve.chemin" class="min-w-0 overflow-hidden border border-[var(--bordure-surface)] bg-[var(--surface-carte)] text-[var(--texte-surface)] shadow-none">
               <CardHeader>
+                <p class="sur-titre">04 / Détail</p>
                 <CardTitle class="text-base">
-                  Groupe {{ groupe.numero }} · {{ pluriel(groupe.lignes.length, "vidéo") }} · {{ formaterTaille(groupe.recuperable) }} récupérables
-                  · {{ resultat.groupes?.[groupe.numero - 1]?.statut || "À traiter" }}
+                  Groupe {{ formaterNombre(groupe.numero) }} · {{ pluriel(groupe.lignes.length, "vidéo") }} · {{ formaterTaille(groupe.recuperable) }} récupérables
                 </CardTitle>
-                <Button variant="outline" size="sm" @click="ignorerGroupe(groupe)">Ignorer ce groupe</Button>
+                <p class="chemin-mono break-all text-sm">{{ racineCommune(groupe) }}</p>
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="badge-statut inline-flex rounded-[var(--rayon-pilule)] border border-[var(--bordure-surface)] px-2 py-0.5 font-mono text-[12px] uppercase">{{ statutGroupe(groupe.numero) }}</span>
+                  <Button variant="secondary" size="sm" @click="rangerGroupe(groupe)">Ranger ce groupe ({{ formaterNombre(nbSelectionGroupe(groupe)) }})</Button>
+                  <Button data-visite="ignorer" variant="outline" size="sm" @click="ignorerGroupe(groupe)">Ignorer ce groupe</Button>
+                  <label class="flex min-h-6 items-center gap-2 text-sm"><Checkbox :model-value="toutSaufOriginal" @update:model-value="(v) => { toutSaufOriginal = v === true; synchroniserSelection(); }" /> Tout sauf l’original</label>
+                </div>
               </CardHeader>
-              <CardContent class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                <motion.article
+              <CardContent class="space-y-2">
+                <article
                   v-for="ligne in groupe.lignes"
                   :key="ligne.video.chemin"
-                  class="rounded-xl border p-3 shadow-sm"
-                  :class="ligne.conserve ? 'border-emerald-700' : ''"
-                  :while-hover="{ y: -3 }"
+                  class="grid gap-2 border border-[var(--bordure-surface)] p-2 md:grid-cols-[auto_1fr_auto]"
+                  :data-visite="ligne.conserve ? 'original' : undefined"
+                  :class="ligne.conserve ? 'border-l-4 border-l-emerald-700 bg-[var(--surface)]' : ''"
                 >
-                  <ApercuSurvol :miniature="ligne.video.miniature" :apercu="ligne.video.apercu" :meta-url="ligne.video.apercu_meta" :nom="ligne.video.nom" />
-                  <div class="mt-2 flex items-center justify-between gap-2">
+                  <div class="flex items-center gap-2">
+                    <label class="flex size-6 items-center justify-center">
+                      <input class="size-4" type="radio" :name="'original-' + groupe.numero" :checked="ligne.conserve" @change="garderCelleCi(ligne, resultat.groupes[groupe.numero - 1].reference.chemin)" />
+                    </label>
+                    <label v-if="!ligne.conserve" class="flex size-6 items-center justify-center">
+                      <Checkbox :model-value="!!selectionLignes[ligne.video.chemin]" :aria-label="'Sélectionner ' + ligne.video.nom" @update:model-value="(v) => basculerSelection(ligne.video.chemin, v === true)" />
+                    </label>
                     <BadgeCategorie :categorie="ligne.categorie" :a-ranger="ligne.aRanger" />
-                    <span class="text-xs text-muted-foreground">{{ formaterDuree(ligne.video.duree) }} · {{ formaterTaille(ligne.video.taille) }}</span>
                   </div>
-                  <div class="mt-2">
-                    <CheminFichier :chemin="ligne.video.chemin" :dossier="ligne.video.dossier" :nom="ligne.video.nom" />
+                  <div class="min-w-0">
+                    <CheminFichier :chemin="ligne.video.chemin" :affiche="cheminRelatif(ligne.video.chemin, racineCommune(groupe))" :dossier="ligne.video.dossier" :nom="ligne.video.nom" />
+                    <p class="text-sm">
+                      <span :class="ligne.video.largeur * ligne.video.hauteur === meilleurePixels(groupe) ? 'font-medium text-emerald-800' : ''">{{ ligne.video.largeur }}×{{ ligne.video.hauteur }}</span>
+                      · {{ ligne.video.codec || "codec inconnu" }}
+                      · {{ formaterTaille(ligne.video.taille) }}
+                      · {{ formaterDate(ligne.video.date) }}
+                    </p>
+                    <p v-if="!ligne.conserve" class="text-sm">Score {{ scoreDe(ligne) }} · {{ raisonDe(ligne) }}</p>
+                    <div class="mt-1 flex gap-1">
+                      <img v-for="n in 3" :key="n" :src="ligne.video.miniature" alt="" loading="lazy" class="h-10 w-16 object-cover" />
+                    </div>
                   </div>
-                  <div class="mt-2 flex flex-wrap gap-2">
-                    <Button variant="outline" size="sm" @click="ouvrirComparaison(ligne, groupe.conserve.chemin)">Comparer</Button>
-                    <Button v-if="!ligne.conserve" variant="secondary" size="sm" @click="garderCelleCi(ligne, resultat.groupes[groupe.numero - 1].reference.chemin)">Garder celle-ci</Button>
-                    <Button v-if="!ligne.conserve" variant="ghost" size="sm" @click="retirerDuGroupe(groupe, ligne.video.chemin)">Retirer du groupe</Button>
+                  <div v-if="!ligne.conserve" class="flex flex-row items-center gap-1">
+                    <Tooltip>
+                      <TooltipTrigger as-child>
+                        <Button variant="secondary" size="sm" @click="ouvrirComparaison(ligne, groupe.conserve.chemin)">Comparer à l’original</Button>
+                      </TooltipTrigger>
+                      <TooltipContent>Comparer cette copie à l’original conservé</TooltipContent>
+                    </Tooltip>
+                    <Tooltip>
+                      <TooltipTrigger as-child>
+                        <Button variant="ghost" size="sm" @click="retirerDuGroupe(groupe, ligne.video.chemin)">Retirer du groupe</Button>
+                      </TooltipTrigger>
+                      <TooltipContent>Retirer cette vidéo du groupe sans la ranger</TooltipContent>
+                    </Tooltip>
                   </div>
-                </motion.article>
+                </article>
               </CardContent>
             </Card>
 
-            <Card v-if="uniquesVisibles.length">
+            <Card v-if="uniquesVisibles.length" class="border border-[var(--bordure-surface)] bg-[var(--surface-carte)] text-[var(--texte-surface)] shadow-none">
               <CardHeader><CardTitle class="text-base">Vidéos uniques · {{ pluriel(uniquesVisibles.length, "vidéo") }}</CardTitle></CardHeader>
               <CardContent class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                <article v-for="video in uniquesVisibles" :key="video.chemin" class="rounded-xl border p-3 shadow-sm">
+                <article v-for="video in uniquesVisibles.slice(0, 12)" :key="video.chemin" class="rounded-xl border p-3 shadow-sm">
                   <ApercuSurvol :miniature="video.miniature" :apercu="video.apercu" :meta-url="video.apercu_meta" :nom="video.nom" />
                   <div class="mt-2"><BadgeCategorie :categorie="(resultat.a_verifier || []).some((item: any) => item.a?.chemin === video.chemin || item.b?.chemin === video.chemin) ? 'à vérifier' : 'unique'" /></div>
                   <div class="mt-2"><CheminFichier :chemin="video.chemin" :dossier="video.dossier" :nom="video.nom" /></div>
@@ -489,9 +652,9 @@ onMounted(async () => {
           <TableauVideos v-else ref="tableau" :lignes="lignesVisibles" @selection="selection = $event" @ranger="preparerRangement(selection)" />
         </section>
 
-        <Card v-if="comparaison">
+        <Card v-if="comparaison" class="border border-[var(--bordure-surface)] bg-[var(--surface-carte)] text-[var(--texte-surface)] shadow-none">
           <CardHeader>
-            <CardTitle class="flex items-center gap-2 text-[var(--ink)] dark:text-[var(--ivory)]"><Clapperboard class="size-4" /> Comparaison côte à côte</CardTitle>
+            <CardTitle class="flex items-center gap-2"><Clapperboard class="size-4" /> Comparaison côte à côte</CardTitle>
           </CardHeader>
           <CardContent class="grid gap-4 md:grid-cols-2">
             <div class="flex flex-col gap-2">
@@ -499,6 +662,12 @@ onMounted(async () => {
               <CheminFichier :chemin="comparaison.gauche.video.chemin" :dossier="comparaison.gauche.video.dossier" :nom="comparaison.gauche.video.nom" />
               <dl class="grid grid-cols-[7rem_1fr] gap-y-1 text-sm">
                 <dt>Durée</dt><dd>{{ formaterDuree(comparaison.gauche.video.duree) }}</dd>
+                <dt>Codec</dt><dd>{{ comparaison.gauche.video.codec || "—" }}</dd>
+                <dt>Débit</dt>
+                <dd :class="meilleure(comparaison.gauche.video.debit || 0, comparaison.droite.video.debit || 0, 'gauche') ? 'font-medium text-emerald-700' : ''">
+                  {{ formaterNombre(Math.round(comparaison.gauche.video.debit || 0)) }}
+                </dd>
+                <dt>Date</dt><dd>{{ formaterDate(comparaison.gauche.video.date) || "—" }}</dd>
                 <dt>Définition</dt>
                 <dd :class="meilleure(comparaison.gauche.video.largeur * comparaison.gauche.video.hauteur, comparaison.droite.video.largeur * comparaison.droite.video.hauteur, 'gauche') ? 'font-medium text-emerald-700' : ''">
                   {{ comparaison.gauche.video.largeur }}×{{ comparaison.gauche.video.hauteur }}
@@ -515,6 +684,12 @@ onMounted(async () => {
               <CheminFichier :chemin="comparaison.droite.video.chemin" :dossier="comparaison.droite.video.dossier" :nom="comparaison.droite.video.nom" />
               <dl class="grid grid-cols-[7rem_1fr] gap-y-1 text-sm">
                 <dt>Durée</dt><dd>{{ formaterDuree(comparaison.droite.video.duree) }}</dd>
+                <dt>Codec</dt><dd>{{ comparaison.droite.video.codec || "—" }}</dd>
+                <dt>Débit</dt>
+                <dd :class="meilleure(comparaison.gauche.video.debit || 0, comparaison.droite.video.debit || 0, 'droite') ? 'font-medium text-emerald-700' : ''">
+                  {{ formaterNombre(Math.round(comparaison.droite.video.debit || 0)) }}
+                </dd>
+                <dt>Date</dt><dd>{{ formaterDate(comparaison.droite.video.date) || "—" }}</dd>
                 <dt>Définition</dt>
                 <dd :class="meilleure(comparaison.gauche.video.largeur * comparaison.gauche.video.hauteur, comparaison.droite.video.largeur * comparaison.droite.video.hauteur, 'droite') ? 'font-medium text-emerald-700' : ''">
                   {{ comparaison.droite.video.largeur }}×{{ comparaison.droite.video.hauteur }}
@@ -531,7 +706,10 @@ onMounted(async () => {
       </main>
 
       <Dialog v-model:open="dialogueOuvert">
-        <DialogContent class="max-h-[85vh] overflow-y-auto sm:max-w-2xl">
+        <DialogContent class="max-h-[85vh] overflow-y-auto border border-[var(--bordure-surface)] !bg-[var(--surface-carte)] text-[var(--texte-surface)] shadow-none sm:max-w-2xl">
+          <div class="bg-[var(--ink)] px-3 py-2 text-sm text-[var(--ivory)]">
+            {{ formaterNombre(resultat?.groupes?.length || 0) }} groupes · {{ apercuPlan ? pluriel(apercuPlan.nb, "fichier") : "" }} · {{ apercuPlan ? formaterTaille(apercuPlan.octets) : "" }}
+          </div>
           <DialogHeader>
             <DialogTitle>Confirmer le rangement</DialogTitle>
             <DialogDescription>
@@ -564,6 +742,11 @@ onMounted(async () => {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      <div v-if="aideOuverte" class="fixed bottom-4 left-4 z-50 border border-[var(--bordure-surface)] bg-[var(--surface-carte)] p-3 text-sm text-[var(--texte-surface)]">
+        <p>J / K : groupe suivant ou précédent</p>
+        <p>1–9 : choisir l’original</p>
+        <p>R : ranger · I : ignorer · Espace : lecture · ? : cette aide</p>
+      </div>
     </div>
   </TooltipProvider>
 </template>
