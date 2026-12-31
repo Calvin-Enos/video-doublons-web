@@ -1,9 +1,4 @@
-import { clsx, type ClassValue } from "clsx";
-import { twMerge } from "tailwind-merge";
-
-export function cn(...inputs: ClassValue[]) {
-  return twMerge(clsx(inputs));
-}
+export { cn } from "cn";
 
 export function formaterTaille(octets: number): string {
   if (octets < 1024) return `${octets} o`;
@@ -28,12 +23,17 @@ export function tronquerMilieu(texte: string, max = 42): string {
   return `${texte.slice(0, Math.max(reste, 4))}…${nom}`;
 }
 
+export function pluriel(n: number, singulier: string, plurielMot?: string): string {
+  const mot = n === 1 ? singulier : (plurielMot || `${singulier}s`);
+  return `${n} ${mot}`;
+}
+
 export type CouleurBadge = "vert" | "jaune" | "orange" | "rouge" | "bleu";
 
 export function couleurCategorie(categorie: string, aRanger = false): CouleurBadge {
   if (categorie === "copie exacte") return "rouge";
-  if (categorie === "peut-être coupée") return "jaune";
+  if (categorie === "peut-être coupée" || categorie === "à vérifier") return "jaune";
   if (categorie === "extrait" || categorie === "doublon") return aRanger ? "orange" : "vert";
-  if (categorie === "à vérifier") return "jaune";
-  return "vert";
+  if (categorie === "conservé" || categorie === "unique") return "vert";
+  return "bleu";
 }

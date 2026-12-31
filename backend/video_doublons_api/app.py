@@ -16,6 +16,7 @@ from fastapi.staticfiles import StaticFiles
 
 from video_doublons import Moteur
 from video_doublons.constantes import DOSSIER_DOUBLONS
+from video_doublons.selection import RangementRefuse
 
 from .apercu import apercu_rangement
 from .chemins import (
@@ -221,7 +222,10 @@ def creer_app(config: Optional[Config] = None) -> FastAPI:
               tags=["rangement"])
     def apercu_selection(job_id: str, demande: DemandeRangement):
         resultat = resultat_termine(job_ou_404(job_id))
-        plan = apercu_rangement(resultat, demande.chemins)
+        try:
+            plan = apercu_rangement(resultat, demande.chemins, demande.conserves)
+        except RangementRefuse as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
         verifier_ecriture_doublons(Path(plan["destination"]["chemin"]), config.racines)
         return plan
 
@@ -230,11 +234,14 @@ def creer_app(config: Optional[Config] = None) -> FastAPI:
     def ranger(job_id: str, demande: DemandeRangement):
         job = job_ou_404(job_id)
         resultat = resultat_termine(job)
-        plan = apercu_rangement(resultat, demande.chemins)
+        try:
+            plan = apercu_rangement(resultat, demande.chemins, demande.conserves)
+        except RangementRefuse as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
         verifier_ecriture_doublons(Path(plan["destination"]["chemin"]), config.racines)
         if not demande.confirmer:
             return plan
-        journal = moteur.ranger(resultat, chemins=demande.chemins)
+        journal = moteur.ranger(resultat, chemins=demande.chemins, conserves=demande.conserves)
         job.journal = journal
         return {
             "simulation": False,

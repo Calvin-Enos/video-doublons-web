@@ -6,23 +6,21 @@ from pathlib import Path
 from typing import Any, Dict, List
 
 from video_doublons.constantes import DOSSIER_DOUBLONS
-from video_doublons.modeles import ResultatAnalyse, ResultatComparaison, categorie_doublon, est_a_ranger
+from video_doublons.modeles import ResultatAnalyse, ResultatComparaison, categorie_doublon
 from video_doublons.rangement import _trier_pour_deplacement, destination_libre
+from video_doublons.selection import planifier_rangement
 
 from .chemins import chemin_lisible
 
 
 def apercu_rangement(resultat: ResultatAnalyse | ResultatComparaison,
-                     chemins: list[str] | None = None) -> Dict[str, Any]:
+                     chemins: list[str] | None = None,
+                     conserves: list[str] | None = None) -> Dict[str, Any]:
     if isinstance(resultat, ResultatComparaison):
         dossier = Path(resultat.dossier_b)
-        choisis = [d for d in getattr(resultat, "_a_ranger", []) if est_a_ranger(d)]
     else:
         dossier = Path(resultat.dossier)
-        choisis = [d for d in getattr(resultat, "_doublons", []) if est_a_ranger(d)]
-    if chemins is not None:
-        voulu = {str(Path(c).resolve()) for c in chemins}
-        choisis = [d for d in choisis if str(d.video.chemin.resolve()) in voulu]
+    choisis, gardes = planifier_rangement(resultat, chemins, conserves)
     destination = dossier / DOSSIER_DOUBLONS
     choisis = _trier_pour_deplacement(choisis)
     prises: set = set()
@@ -35,6 +33,7 @@ def apercu_rangement(resultat: ResultatAnalyse | ResultatComparaison,
             "destination": chemin_lisible(dst),
             "taille": d.video.taille,
             "categorie": categorie_doublon(d),
+            "conserve": chemin_lisible(d.ref.chemin),
         })
         octets += d.video.taille
     return {
@@ -44,4 +43,5 @@ def apercu_rangement(resultat: ResultatAnalyse | ResultatComparaison,
         "nb": len(deplacements),
         "octets": octets,
         "deplacements": deplacements,
+        "conserves": [chemin_lisible(c) for c in gardes],
     }

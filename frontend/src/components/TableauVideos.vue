@@ -3,7 +3,6 @@ import { computed, h, ref } from "vue";
 import {
   FlexRender,
   getCoreRowModel,
-  getFilteredRowModel,
   getPaginationRowModel,
   getSortedRowModel,
   useVueTable,
@@ -11,29 +10,45 @@ import {
   type SortingState,
   type VisibilityState,
 } from "@tanstack/vue-table";
+import { ArrowUpDown, Columns3 } from "lucide-vue-next";
 import BadgeCategorie from "./BadgeCategorie.vue";
 import CheminFichier from "./CheminFichier.vue";
-import { formaterDuree, formaterTaille } from "@/lib/utils";
-import type { Element } from "@/lib/api";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { formaterDuree, formaterTaille, pluriel } from "@/lib/utils";
+import type { LigneGroupe } from "@/lib/groupes";
 
-const props = defineProps<{ lignes: Element[] }>();
-const emit = defineEmits<{ selection: [chemins: string[]] }>();
+const props = defineProps<{ lignes: LigneGroupe[] }>();
+const emit = defineEmits<{ selection: [chemins: string[]]; ranger: [] }>();
 
 const tri = ref<SortingState>([]);
-const filtre = ref("");
 const visibles = ref<VisibilityState>({});
 const selection = ref<Record<string, boolean>>({});
 
-const colonnes: ColumnDef<Element>[] = [
+const libelles: Record<string, string> = {
+  miniature: "Aperçu",
+  categorie: "Catégorie",
+  fichier: "Fichier",
+  duree: "Durée",
+  taille: "Poids",
+  definition: "Définition",
+};
+
+const colonnes: ColumnDef<LigneGroupe>[] = [
   {
     id: "select",
-    header: "Sel.",
+    header: "",
     cell: ({ row }) =>
-      h("input", {
-        type: "checkbox",
-        checked: row.getIsSelected(),
+      h(Checkbox, {
+        modelValue: row.getIsSelected(),
         "aria-label": `Sélectionner ${row.original.video.nom}`,
-        onChange: row.getToggleSelectedHandler(),
+        "onUpdate:modelValue": (v: boolean | "indeterminate") => row.toggleSelected(v === true),
       }),
     enableSorting: false,
     enableHiding: false,
@@ -53,7 +68,7 @@ const colonnes: ColumnDef<Element>[] = [
     id: "categorie",
     accessorFn: (l) => l.categorie,
     header: "Catégorie",
-    cell: ({ row }) => h(BadgeCategorie, { categorie: row.original.categorie, aRanger: row.original.a_ranger }),
+    cell: ({ row }) => h(BadgeCategorie, { categorie: row.original.categorie, aRanger: row.original.aRanger }),
   },
   {
     id: "fichier",
@@ -65,11 +80,6 @@ const colonnes: ColumnDef<Element>[] = [
         dossier: row.original.video.dossier,
         nom: row.original.video.nom,
       }),
-  },
-  {
-    id: "dossier",
-    accessorFn: (l) => l.video.dossier,
-    header: "Dossier",
   },
   {
     id: "duree",
@@ -87,7 +97,7 @@ const colonnes: ColumnDef<Element>[] = [
     id: "definition",
     accessorFn: (l) => Math.min(l.video.largeur, l.video.hauteur),
     header: "Définition",
-    cell: ({ row }) => `${row.original.video.largeur}x${row.original.video.hauteur}`,
+    cell: ({ row }) => `${row.original.video.largeur}×${row.original.video.hauteur}`,
   },
 ];
 
@@ -97,46 +107,27 @@ const table = useVueTable({
   },
   columns: colonnes,
   state: {
-    get sorting() {
-      return tri.value;
-    },
-    get globalFilter() {
-      return filtre.value;
-    },
-    get columnVisibility() {
-      return visibles.value;
-    },
-    get rowSelection() {
-      return selection.value;
-    },
+    get sorting() { return tri.value; },
+    get columnVisibility() { return visibles.value; },
+    get rowSelection() { return selection.value; },
   },
   enableRowSelection: true,
-  onSortingChange: (u) => {
-    tri.value = typeof u === "function" ? u(tri.value) : u;
-  },
-  onGlobalFilterChange: (u) => {
-    filtre.value = typeof u === "function" ? u(filtre.value) : u;
-  },
-  onColumnVisibilityChange: (u) => {
-    visibles.value = typeof u === "function" ? u(visibles.value) : u;
-  },
+  onSortingChange: (u) => { tri.value = typeof u === "function" ? u(tri.value) : u; },
+  onColumnVisibilityChange: (u) => { visibles.value = typeof u === "function" ? u(visibles.value) : u; },
   onRowSelectionChange: (u) => {
     selection.value = typeof u === "function" ? u(selection.value) : u;
-    emit(
-      "selection",
-      table.getSelectedRowModel().rows.map((r) => r.original.video.chemin),
-    );
+    emit("selection", table.getSelectedRowModel().rows.map((r) => r.original.video.chemin));
   },
   getCoreRowModel: getCoreRowModel(),
   getSortedRowModel: getSortedRowModel(),
-  getFilteredRowModel: getFilteredRowModel(),
   getPaginationRowModel: getPaginationRowModel(),
 });
 
 const colonnesMasquables = computed(() => table.getAllLeafColumns().filter((c) => c.getCanHide()));
+const nbSelection = computed(() => table.getSelectedRowModel().rows.length);
 
 function exporterCsv() {
-  const lignes = table.getFilteredRowModel().rows.map((r) => r.original);
+  const lignes = table.getRowModel().rows.map((r) => r.original);
   const entete = ["categorie", "chemin", "reference", "taille", "duree"];
   const corps = lignes.map((l) =>
     [l.categorie, l.video.chemin, l.reference.chemin, l.video.taille, l.video.duree]
@@ -152,48 +143,58 @@ function exporterCsv() {
   URL.revokeObjectURL(url);
 }
 
-defineExpose({ exporterCsv, filtre });
+defineExpose({ exporterCsv });
 </script>
 
 <template>
   <div class="space-y-3">
-    <div class="flex flex-wrap items-center gap-2">
-      <input
-        v-model="filtre"
-        class="min-w-56 flex-1 rounded-lg border border-[color:var(--trait)] bg-[color:var(--carte)] px-3 py-2"
-        placeholder="Rechercher un chemin ou un nom"
-        aria-label="Rechercher dans le tableau"
-      />
-      <label v-for="colonne in colonnesMasquables" :key="colonne.id" class="flex items-center gap-1 text-sm">
-        <input
-          type="checkbox"
-          :checked="colonne.getIsVisible()"
-          @change="colonne.toggleVisibility()"
-        />
-        {{ colonne.id }}
-      </label>
-      <button type="button" class="rounded-lg border border-[color:var(--trait)] px-3 py-2 text-sm" @click="exporterCsv">
-        Export CSV
-      </button>
+    <div class="flex justify-end">
+      <DropdownMenu>
+        <DropdownMenuTrigger as-child>
+          <Button variant="outline" size="sm"><Columns3 /> Colonnes</Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuCheckboxItem
+            v-for="colonne in colonnesMasquables"
+            :key="colonne.id"
+            :checked="colonne.getIsVisible()"
+            @update:checked="colonne.toggleVisibility(!!$event)"
+          >
+            {{ libelles[colonne.id] || colonne.id }}
+          </DropdownMenuCheckboxItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
     </div>
-    <div class="overflow-x-auto rounded-xl border border-[color:var(--trait)]">
+
+    <div v-if="nbSelection" class="sticky bottom-3 z-10 flex items-center justify-between rounded-lg border bg-card px-3 py-2 text-sm shadow-md">
+      <span>{{ pluriel(nbSelection, "ligne sélectionnée", "lignes sélectionnées") }}</span>
+      <Button size="sm" @click="emit('ranger')">Ranger la sélection</Button>
+    </div>
+
+    <div class="overflow-x-auto rounded-xl border">
       <table class="w-full text-left text-sm">
-        <thead class="bg-black/5 dark:bg-white/5">
+        <thead class="bg-muted/60">
           <tr v-for="groupe in table.getHeaderGroups()" :key="groupe.id">
             <th v-for="entete in groupe.headers" :key="entete.id" class="px-3 py-2 font-medium">
               <button
-                v-if="!entete.isPlaceholder"
+                v-if="!entete.isPlaceholder && entete.column.getCanSort()"
                 type="button"
                 class="inline-flex items-center gap-1"
                 @click="entete.column.getToggleSortingHandler()?.($event)"
               >
                 <FlexRender :render="entete.column.columnDef.header" :props="entete.getContext()" />
+                <ArrowUpDown class="size-3.5 text-muted-foreground" />
               </button>
+              <FlexRender v-else-if="!entete.isPlaceholder" :render="entete.column.columnDef.header" :props="entete.getContext()" />
             </th>
           </tr>
         </thead>
         <tbody>
-          <tr v-for="ligne in table.getRowModel().rows" :key="ligne.id" class="border-t border-[color:var(--trait)]">
+          <tr
+            v-for="ligne in table.getRowModel().rows"
+            :key="ligne.id"
+            class="border-t odd:bg-muted/30 hover:bg-muted/70"
+          >
             <td v-for="cellule in ligne.getVisibleCells()" :key="cellule.id" class="px-3 py-2 align-top">
               <FlexRender :render="cellule.column.columnDef.cell" :props="cellule.getContext()" />
             </td>
@@ -202,14 +203,10 @@ defineExpose({ exporterCsv, filtre });
       </table>
     </div>
     <div class="flex items-center justify-between text-sm">
-      <span>{{ table.getFilteredRowModel().rows.length }} ligne(s)</span>
+      <span>{{ pluriel(props.lignes.length, "ligne") }}</span>
       <div class="flex gap-2">
-        <button type="button" class="rounded border px-2 py-1" :disabled="!table.getCanPreviousPage()" @click="table.previousPage()">
-          Précédent
-        </button>
-        <button type="button" class="rounded border px-2 py-1" :disabled="!table.getCanNextPage()" @click="table.nextPage()">
-          Suivant
-        </button>
+        <Button variant="outline" size="sm" :disabled="!table.getCanPreviousPage()" @click="table.previousPage()">Précédent</Button>
+        <Button variant="outline" size="sm" :disabled="!table.getCanNextPage()" @click="table.nextPage()">Suivant</Button>
       </div>
     </div>
   </div>

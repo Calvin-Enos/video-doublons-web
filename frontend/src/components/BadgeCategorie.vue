@@ -1,22 +1,20 @@
 <script setup lang="ts">
+import { Badge } from "@/components/ui/badge";
 import { couleurCategorie } from "@/lib/utils";
 
 const props = defineProps<{ categorie: string; aRanger?: boolean }>();
 
 const classes: Record<string, string> = {
-  vert: "bg-emerald-100 text-emerald-900 dark:bg-emerald-900/40 dark:text-emerald-100",
-  jaune: "bg-amber-100 text-amber-950 dark:bg-amber-900/40 dark:text-amber-100",
-  orange: "bg-orange-100 text-orange-950 dark:bg-orange-900/40 dark:text-orange-100",
-  rouge: "bg-red-100 text-red-900 dark:bg-red-900/40 dark:text-red-100",
-  bleu: "bg-sky-100 text-sky-950 dark:bg-sky-900/40 dark:text-sky-100",
+  vert: "border-transparent bg-emerald-800 text-white",
+  jaune: "border-transparent bg-amber-300 text-amber-950",
+  orange: "border-transparent bg-orange-800 text-white",
+  rouge: "border-transparent bg-red-800 text-white",
+  bleu: "border-transparent bg-sky-800 text-white",
 };
 </script>
 
 <template>
-  <span
-    class="inline-flex rounded-full px-2 py-0.5 text-xs font-medium"
-    :class="classes[couleurCategorie(props.categorie, props.aRanger)]"
-  >
+  <Badge :class="classes[couleurCategorie(props.categorie, props.aRanger)]">
     {{ categorie }}
-  </span>
+  </Badge>
 </template>

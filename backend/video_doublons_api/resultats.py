@@ -118,9 +118,19 @@ def stats_depuis(resultat: ResultatAnalyse | ResultatComparaison) -> Dict[str, A
             groupes += data["internes_b"].get("groupes") or []
         a_ranger = data["a_ranger"]
         illisibles = data["illisibles_a"] + data["illisibles_b"]
+    references = set()
+    if data["type"] == "analyse":
+        references = {g["reference"]["chemin"] for g in data.get("groupes") or []}
+    else:
+        references = {d["reference"]["chemin"] for d in data.get("deja") or []}
+        for groupe in groupes:
+            references.add(groupe["reference"]["chemin"])
     par_categorie: Dict[str, int] = {}
     espace = 0
     for item in a_ranger:
+        chemin = (item.get("video") or {}).get("chemin") or ""
+        if chemin in references:
+            continue
         cat = item.get("categorie") or "doublon"
         par_categorie[cat] = par_categorie.get(cat, 0) + 1
         espace += int(item.get("video", {}).get("taille") or 0)
