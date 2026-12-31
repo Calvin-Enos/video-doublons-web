@@ -59,6 +59,56 @@ run.bat
 
 Le dashboard est alors sur `http://127.0.0.1:8000`.
 
+## Image Docker
+
+La base est `python:3.12-slim-bookworm`. Elle est un peu plus lourde qu’Alpine, mais les roues NumPy existent pour glibc. Sur Alpine (musl), NumPy devrait être recompilé, et ffmpeg y est moins prévisible. Bookworm slim reste une image légère une fois ffmpeg installé.
+
+Le build est en plusieurs étapes : Node compile le dashboard, puis l’image Python ne garde que le résultat. Le service tourne sans root, avec `tini` comme processus d’init, et un `HEALTHCHECK` sur `/api/sante`.
+
+| Outil ou bibliothèque | Rôle |
+|---|---|
+| `ffmpeg` | Empreintes d’images, miniatures WebP, bandes d’aperçu |
+| `ffprobe` | Durée, définition, codec |
+| Chromaprint (`libchromaprint1`, via ffmpeg) | Empreinte sonore |
+| `mediainfo` | Lecture manuelle des métadonnées, profil `outils` |
+| `libwebp7` | Bibliothèques WebP utilisées par ffmpeg pour les miniatures |
+| `tini` | Init : transmet les signaux et récupère les processus fils |
+| `tzdata` | Fuseau `TZ`, `Africa/Porto-Novo` par défaut |
+| `ca-certificates` | Certificats TLS |
+
+La taille exacte est affichée par la CI après `docker build`. Comptez quelques centaines de Mo, surtout à cause de ffmpeg.
+
+```bash
+docker compose build
+docker compose up -d
+docker compose logs -f
+docker compose run --rm outils ffprobe -version
+docker compose pull
+docker compose up -d --build
+```
+
+Sous Linux, montez le dossier vidéo :
+
+```bash
+export VIDEO_DOUBLONS_VIDEOS="/home/vous/Videos"
+docker compose up -d
+```
+
+Sous Windows, avec Docker Desktop et WSL2 :
+
+```bat
+set "VIDEO_DOUBLONS_VIDEOS=C:\Users\vous\Videos"
+docker compose up -d
+```
+
+Le chemin `C:\...` est accepté par Docker Desktop. Dans WSL2, le même dossier se monte aussi comme `/mnt/c/Users/vous/Videos`.
+
+Dépannage :
+- `ffmpeg` introuvable hors Docker : installez le paquet système, puis relancez.
+- Le healthcheck reste rouge : `docker compose logs doublons`, puis vérifiez que le port 8080 est libre.
+- Le rangement ou l’ajout de vidéos échoue : le montage est en lecture-écriture, et `PUID`/`PGID` doivent être ceux du propriétaire du dossier.
+- Les limites CPU et mémoire (2 processeurs, 2 Go) laissent de la marge sur un i5 de 8e génération avec 16 Go. Augmentez-les dans `docker-compose.yml` si une analyse est trop lente.
+
 ## Démarrage avec Docker
 
 Placer les vidéos dans `./videos`, ou indiquer un autre dossier :
@@ -75,9 +125,16 @@ set "VIDEO_DOUBLONS_VIDEOS=D:\Videos"
 docker-up.bat
 ```
 
-Le service écoute `http://localhost:8080`. Les vidéos sont montées en lecture seule. Seuls `_doublons` et le cache sont accessibles en écriture. Le conteneur tourne sans root et expose un healthcheck sur `/api/sante`.
+Le service écoute `http://localhost:8080`. Les racines vidéo sont montées en lecture-écriture : le navigateur peut y déposer des fichiers, et le rangement déplace les doublons dans `_doublons`. Le cache reste dans un volume séparé.
 
-Le dossier `_doublons` doit exister et être accessible en écriture par l’utilisateur du conteneur (uid 10001). `docker-up.sh` et `docker-up.bat` le créent.
+Le processus ne reste pas root. Au démarrage, l’entrée du conteneur prend `PUID` et `PGID` du fichier `.env`, puis lance l’API avec ces identifiants. Ils doivent correspondre au propriétaire du dossier vidéo :
+
+```bash
+id -u
+id -g
+```
+
+Copiez `.env.example` vers `.env` et renseignez ces valeurs. Sous Windows avec Docker Desktop, `PUID=1000` et `PGID=1000` conviennent en général. `docker-up.sh` et `docker-up.bat` créent `_doublons` dans le dossier vidéo.
 
 ## Configuration des dossiers
 
@@ -90,6 +147,8 @@ Le dossier `_doublons` doit exister et être accessible en écriture par l’uti
 | `VIDEO_DOUBLONS_PORT` | Port |
 | `VIDEO_DOUBLONS_PARALLELE_MINIATURES` | Générations ffmpeg simultanées |
 | `VIDEO_DOUBLONS_VIDEOS` | Dossier hôte monté dans Docker |
+| `PUID` / `PGID` | Identifiants du processus dans le conteneur, ceux du propriétaire des vidéos |
+| `TZ` | Fuseau horaire, `Africa/Porto-Novo` par défaut |
 
 L’API refuse tout chemin hors des racines, y compris après résolution d’un lien symbolique.
 
@@ -156,7 +215,7 @@ cd frontend && npm ci && npm test && npm run build
 
 **Les miniatures restent grises.** ffmpeg doit être installé, avec l’encodeur WebP. Une vidéo illisible reçoit une image de repli.
 
-**Docker ne range rien.** Le montage des vidéos est en lecture seule. Seul `videos/_doublons` est monté en écriture. Vérifier les droits de ce dossier.
+**Docker ne range rien, ou refuse d’écrire.** Le dossier vidéo est monté en lecture-écriture. Vérifier que `PUID` et `PGID` correspondent au propriétaire du dossier, et que `_doublons` est accessible en écriture pour ces identifiants.
 
 **Comment revenir en arrière ?** Utiliser « Annuler le rangement » dans le dashboard, ou remettre le contenu de `_doublons` à sa place.
 

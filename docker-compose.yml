@@ -10,9 +10,11 @@ services:
       VIDEO_DOUBLONS_FRONT: /app/frontend
       VIDEO_DOUBLONS_HOTE: 0.0.0.0
       VIDEO_DOUBLONS_PORT: "8080"
+      TZ: ${TZ:-Africa/Porto-Novo}
+      PUID: ${PUID:-1000}
+      PGID: ${PGID:-1000}
     volumes:
-      - ${VIDEO_DOUBLONS_VIDEOS:-./videos}:/videos:ro
-      - ${VIDEO_DOUBLONS_VIDEOS:-./videos}/_doublons:/videos/_doublons
+      - ${VIDEO_DOUBLONS_VIDEOS:-./videos}:/videos
       - doublons-cache:/cache
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/api/sante')"]
@@ -21,6 +23,19 @@ services:
       retries: 5
       start_period: 20s
     restart: unless-stopped
+    cpus: 2.0
+    mem_limit: 2g
+
+  outils:
+    profiles: ["outils"]
+    image: video-doublons-web
+    entrypoint: []
+    environment:
+      TZ: ${TZ:-Africa/Porto-Novo}
+    volumes:
+      - ${VIDEO_DOUBLONS_VIDEOS:-./videos}:/videos
+    cpus: 1.0
+    mem_limit: 1g
 
 volumes:
   doublons-cache:

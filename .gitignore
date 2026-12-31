@@ -31,6 +31,7 @@ yarn-error.log*
 # Environnement
 .env
 .env.*
+!.env.example
 
 # Système
 .DS_Store
