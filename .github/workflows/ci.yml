@@ -86,7 +86,7 @@ jobs:
           $env:PATH = (($env:PATH -split ';') | Where-Object { $_ -and ($_ -notmatch 'nodejs|npm') }) -join ';'
           $shim = Join-Path (Get-Location) ".nopy"
           New-Item -ItemType Directory -Force -Path $shim | Out-Null
-          Set-Content -Path (Join-Path $shim "py.bat") -Value "@echo off`r`nexit /b 1" -Encoding ascii
+          Set-Content -Path (Join-Path $shim "py.bat") -Value "@echo off`r`nexit /b 1`r`n" -Encoding ascii
           $env:PATH = "$shim;$env:PATH"
           Remove-Item -Recurse -Force .venv
           cmd /c setup.bat

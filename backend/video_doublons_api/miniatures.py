@@ -177,13 +177,16 @@ def _taille_autorisee(taille: int) -> int:
 
 
 def _lancer(cmd: List[str], delai: float = 60) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        cmd,
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        timeout=delai,
-        check=False,
-    )
+    try:
+        return subprocess.run(
+            cmd,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=delai,
+            check=False,
+        )
+    except FileNotFoundError:
+        return subprocess.CompletedProcess(cmd, 127, b"", b"ffmpeg ou ffprobe introuvable")
 
 
 def _duree(video: Path) -> float:
