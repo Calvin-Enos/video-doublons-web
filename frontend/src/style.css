@@ -1,0 +1,34 @@
+@import "tailwindcss";
+@import "vidstack/player/styles/default/theme.css";
+@import "vidstack/player/styles/default/layouts/video.css";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --fond: #f4f1ea;
+  --carte: #fffdf8;
+  --texte: #1c1915;
+  --muet: #6f675c;
+  --trait: #e4dccf;
+  --accent: #1f4e79;
+}
+
+.dark {
+  --fond: #141210;
+  --carte: #1e1b18;
+  --texte: #f4efe6;
+  --muet: #b3aa9c;
+  --trait: #3a342c;
+  --accent: #8cb4d9;
+}
+
+html, body, #app {
+  min-height: 100%;
+  background: var(--fond);
+  color: var(--texte);
+}
+
+body {
+  margin: 0;
+  font-family: "Segoe UI", system-ui, sans-serif;
+}

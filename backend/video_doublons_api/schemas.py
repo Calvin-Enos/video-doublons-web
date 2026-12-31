@@ -30,6 +30,10 @@ class DemandeRangement(BaseModel):
         default=False,
         description="false : simulation, aucun fichier déplacé. true : exécuter le rangement.",
     )
+    chemins: Optional[List[str]] = Field(
+        default=None,
+        description="Si fourni, ne ranger que ces chemins parmi les candidats.",
+    )
 
 
 class JobResume(BaseModel):

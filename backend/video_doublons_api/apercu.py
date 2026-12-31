@@ -12,13 +12,17 @@ from video_doublons.rangement import _trier_pour_deplacement, destination_libre
 from .chemins import chemin_lisible
 
 
-def apercu_rangement(resultat: ResultatAnalyse | ResultatComparaison) -> Dict[str, Any]:
+def apercu_rangement(resultat: ResultatAnalyse | ResultatComparaison,
+                     chemins: list[str] | None = None) -> Dict[str, Any]:
     if isinstance(resultat, ResultatComparaison):
         dossier = Path(resultat.dossier_b)
         choisis = [d for d in getattr(resultat, "_a_ranger", []) if est_a_ranger(d)]
     else:
         dossier = Path(resultat.dossier)
         choisis = [d for d in getattr(resultat, "_doublons", []) if est_a_ranger(d)]
+    if chemins is not None:
+        voulu = {str(Path(c).resolve()) for c in chemins}
+        choisis = [d for d in choisis if str(d.video.chemin.resolve()) in voulu]
     destination = dossier / DOSSIER_DOUBLONS
     choisis = _trier_pour_deplacement(choisis)
     prises: set = set()
