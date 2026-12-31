@@ -107,6 +107,17 @@ html, body, #app {
 
 .dark .sur-titre { color: var(--ivory); }
 
+.driver-popover {
+  background: var(--ivory);
+  color: var(--ink);
+  border: 1px solid var(--ink);
+}
+.dark .driver-popover {
+  background: var(--ink);
+  color: var(--ivory);
+  border-color: var(--apricot);
+}
+
 .chemin-mono {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: var(--texte-14);

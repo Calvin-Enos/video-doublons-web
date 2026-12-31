@@ -27,6 +27,8 @@ import {
 import { api, type Video } from "@/lib/api";
 import { construireGroupes, type LigneGroupe } from "@/lib/groupes";
 import { formaterDuree, formaterTaille, pluriel } from "@/lib/utils";
+import { lancerVisite, visiteDejaVue } from "@/lib/visite";
+import { actionDepuisTouche } from "@/lib/raccourcis";
 
 const CLE_DERNIERE = "video-doublons-derniere-analyse";
 
@@ -39,6 +41,7 @@ const dossierB = ref("");
 const internes = ref(false);
 const filtreStatut = ref("tous");
 const groupeActif = ref(1);
+const aideOuverte = ref(false);
 const jobId = ref("");
 const statut = ref("");
 const chargement = ref(false);
@@ -268,8 +271,20 @@ onMounted(async () => {
   if (new URLSearchParams(location.search).get("demo") === "1") {
     resultat.value = await api.demo();
     jobId.value = "demo";
+    if (!visiteDejaVue()) lancerVisite();
   }
+  window.addEventListener("keydown", surTouche);
 });
+
+function surTouche(ev: KeyboardEvent) {
+  const action = actionDepuisTouche(ev.key);
+  if (!action) return;
+  if (action === "suivant") groupeActif.value += 1;
+  if (action === "precedent") groupeActif.value = Math.max(1, groupeActif.value - 1);
+  if (action === "ranger") preparerRangement();
+  if (action === "ignorer") ignorerGroupe({ numero: groupeActif.value });
+  if (action === "aide") aideOuverte.value = !aideOuverte.value;
+}
 </script>
 
 <template>
@@ -282,6 +297,7 @@ onMounted(async () => {
             <p class="sur-titre">01 / Analyse</p>
             <h1 class="text-[28px] font-[650]">Tableau de bord</h1>
           </div>
+          <Button variant="outline" size="icon" aria-label="Relancer la visite" @click="lancerVisite">?</Button>
           <Button variant="outline" size="icon" :aria-label="sombre ? 'Mode clair' : 'Mode sombre'" @click="basculerTheme">
             <Sun v-if="sombre" />
             <Moon v-else />
@@ -420,14 +436,14 @@ onMounted(async () => {
               </ToggleGroup>
             </div>
             <div class="flex flex-wrap gap-2">
-              <Button @click="preparerRangement()">Ranger les doublons ({{ nbARanger }})</Button>
+              <Button data-visite="ranger" @click="preparerRangement()">Ranger les doublons ({{ nbARanger }})</Button>
               <Button variant="outline" @click="exporterRapport">Exporter en CSV</Button>
               <Button v-if="rangementFait" variant="destructive" @click="annulerRangement">Annuler le rangement</Button>
             </div>
           </div>
 
           <div v-if="vue === 'galerie'" class="grid gap-4 lg:grid-cols-[280px_1fr]">
-            <aside class="max-h-[70vh] overflow-auto border border-[var(--ink)] bg-[var(--ivory)] p-2 dark:bg-[var(--ink)]">
+            <aside data-visite="groupes" class="max-h-[70vh] overflow-auto border border-[var(--ink)] bg-[var(--ivory)] p-2 dark:bg-[var(--ink)]">
               <p class="sur-titre mb-2">02 / Groupes</p>
               <button
                 v-for="groupe in groupesVisibles"
@@ -447,13 +463,14 @@ onMounted(async () => {
                   Groupe {{ groupe.numero }} · {{ pluriel(groupe.lignes.length, "vidéo") }} · {{ formaterTaille(groupe.recuperable) }} récupérables
                   · {{ resultat.groupes?.[groupe.numero - 1]?.statut || "À traiter" }}
                 </CardTitle>
-                <Button variant="outline" size="sm" @click="ignorerGroupe(groupe)">Ignorer ce groupe</Button>
+                <Button data-visite="ignorer" variant="outline" size="sm" @click="ignorerGroupe(groupe)">Ignorer ce groupe</Button>
               </CardHeader>
               <CardContent class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                 <motion.article
                   v-for="ligne in groupe.lignes"
                   :key="ligne.video.chemin"
                   class="rounded-xl border p-3 shadow-sm"
+                  :data-visite="ligne.conserve ? 'original' : undefined"
                   :class="ligne.conserve ? 'border-emerald-700' : ''"
                   :while-hover="{ y: -3 }"
                 >
@@ -564,6 +581,11 @@ onMounted(async () => {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      <div v-if="aideOuverte" class="fixed bottom-4 left-4 z-50 border border-[var(--ink)] bg-[var(--ivory)] p-3 text-sm text-[var(--ink)]">
+        <p>J / K : groupe suivant ou précédent</p>
+        <p>1–9 : choisir l’original</p>
+        <p>R : ranger · I : ignorer · Espace : lecture · ? : cette aide</p>
+      </div>
     </div>
   </TooltipProvider>
 </template>
