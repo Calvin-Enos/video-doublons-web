@@ -1,0 +1,73 @@
+export type Chemin = { chemin: string; dossier: string; nom: string };
+
+export type Video = {
+  chemin: string;
+  dossier: string;
+  nom: string;
+  taille: number;
+  duree: number;
+  largeur: number;
+  hauteur: number;
+  codec: string;
+  flux: string;
+  miniature: string;
+  apercu: string;
+  apercu_meta: string;
+};
+
+export type Element = {
+  video: Video;
+  reference: Video;
+  categorie: string;
+  a_ranger: boolean;
+  prudence: string;
+  diff: string;
+};
+
+async function lire(reponse: Response) {
+  if (!reponse.ok) {
+    let detail = reponse.statusText;
+    try {
+      const data = await reponse.json();
+      detail = data.detail || detail;
+    } catch {
+      /* corps non JSON */
+    }
+    throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
+  }
+  return reponse.json();
+}
+
+export const api = {
+  config: () => fetch("/api/config").then(lire),
+  sante: () => fetch("/api/sante").then(lire),
+  analyser: (dossier: string, ssd: boolean) =>
+    fetch("/api/analyses", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ dossier, ssd }),
+    }).then(lire),
+  comparer: (dossier_a: string, dossier_b: string, internes: boolean, ssd: boolean) =>
+    fetch("/api/comparaisons", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ dossier_a, dossier_b, internes, ssd }),
+    }).then(lire),
+  job: (id: string) => fetch(`/api/jobs/${id}`).then(lire),
+  annulerJob: (id: string) => fetch(`/api/jobs/${id}/annuler`, { method: "POST" }).then(lire),
+  resultat: (id: string) => fetch(`/api/jobs/${id}/resultat`).then(lire),
+  apercu: (id: string, chemins?: string[]) =>
+    fetch(`/api/jobs/${id}/rangement/apercu`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ confirmer: false, chemins: chemins ?? null }),
+    }).then(lire),
+  ranger: (id: string, confirmer: boolean, chemins?: string[]) =>
+    fetch(`/api/jobs/${id}/ranger`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ confirmer, chemins: chemins ?? null }),
+    }).then(lire),
+  annulerRangement: (id: string) =>
+    fetch(`/api/jobs/${id}/rangement/annuler`, { method: "POST" }).then(lire),
+};

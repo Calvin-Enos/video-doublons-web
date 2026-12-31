@@ -7,8 +7,12 @@ import json
 from pathlib import Path
 from typing import Optional
 
+import os
+
 from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response, StreamingResponse
+from fastapi.staticfiles import StaticFiles
 
 from video_doublons import Moteur
 from video_doublons.constantes import DOSSIER_DOUBLONS
@@ -54,6 +58,12 @@ def creer_app(config: Optional[Config] = None) -> FastAPI:
     app.state.moteur = moteur
     app.state.magasin = magasin
     app.state.cache_medias = cache_medias
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["http://127.0.0.1:5173", "http://localhost:5173"],
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
 
     def job_ou_404(job_id: str) -> Job:
         job = magasin.obtenir(job_id)
@@ -207,16 +217,24 @@ def creer_app(config: Optional[Config] = None) -> FastAPI:
         verifier_ecriture_doublons(Path(plan["destination"]["chemin"]), config.racines)
         return plan
 
+    @app.post("/api/jobs/{job_id}/rangement/apercu", summary="Aperçu du rangement pour une sélection",
+              tags=["rangement"])
+    def apercu_selection(job_id: str, demande: DemandeRangement):
+        resultat = resultat_termine(job_ou_404(job_id))
+        plan = apercu_rangement(resultat, demande.chemins)
+        verifier_ecriture_doublons(Path(plan["destination"]["chemin"]), config.racines)
+        return plan
+
     @app.post("/api/jobs/{job_id}/ranger", summary="Ranger les doublons dans _doublons",
               tags=["rangement"])
     def ranger(job_id: str, demande: DemandeRangement):
         job = job_ou_404(job_id)
         resultat = resultat_termine(job)
-        plan = apercu_rangement(resultat)
+        plan = apercu_rangement(resultat, demande.chemins)
         verifier_ecriture_doublons(Path(plan["destination"]["chemin"]), config.racines)
         if not demande.confirmer:
             return plan
-        journal = moteur.ranger(resultat)
+        journal = moteur.ranger(resultat, chemins=demande.chemins)
         job.journal = journal
         return {
             "simulation": False,
@@ -302,6 +320,10 @@ def creer_app(config: Optional[Config] = None) -> FastAPI:
             "apercu": meta.get("apercu"),
             "url": f"/api/videos/apercu?chemin={chemin}",
         }
+
+    front = Path(os.environ.get("VIDEO_DOUBLONS_FRONT", ""))
+    if front.is_dir():
+        app.mount("/", StaticFiles(directory=front, html=True), name="front")
 
     return app
 
