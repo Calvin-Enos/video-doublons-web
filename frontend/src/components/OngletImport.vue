@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { toast } from "vue-sonner";
+import { Upload } from "lucide-vue-next";
+import ComboboxDossier from "@/components/ComboboxDossier.vue";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Progress } from "@/components/ui/progress";
@@ -29,6 +31,36 @@ const annulations = new Map<string, boolean>();
 
 const totaux = computed(() => totalFile(file.value));
 const enCours = computed(() => file.value.some((l) => l.statut === "en_cours" || l.statut === "en_attente"));
+const urlsVides = computed(() => !urls.value.split(/\n/).some((u) => u.trim()));
+const dossierImportAffiche = computed(() => {
+  const dossier = (dossierImport.value || cheminImportPrevu()).replace(/[\\/]?$/, "");
+  const sep = (racine.value || dossier).includes("\\") ? "\\" : "/";
+  return dossier ? `${dossier}${sep}` : "";
+});
+
+function cheminImportPrevu() {
+  const base = (racine.value || props.racines[0]?.chemin || "").replace(/[\\/]$/, "");
+  if (!base) return "";
+  const maintenant = new Date();
+  const jour = [
+    maintenant.getFullYear(),
+    String(maintenant.getMonth() + 1).padStart(2, "0"),
+    String(maintenant.getDate()).padStart(2, "0"),
+  ].join("-");
+  const sep = base.includes("\\") ? "\\" : "/";
+  return `${base}${sep}imports${sep}${jour}`;
+}
+
+function ouvrirFichiers() {
+  inputFichiers.value?.click();
+}
+
+function surToucheZone(ev: KeyboardEvent) {
+  if (ev.key === "Enter" || ev.key === " ") {
+    ev.preventDefault();
+    ouvrirFichiers();
+  }
+}
 
 function maj(id: string, patch: Partial<LigneImport>) {
   file.value = file.value.map((l) => (l.id === id ? { ...l, ...patch } : l));
@@ -241,27 +273,31 @@ const libelles: Record<string, string> = {
 
 <template>
   <div class="space-y-3">
-    <div class="grid gap-2 md:grid-cols-[1fr_auto]">
-      <label class="text-sm">
-        Destination
-        <select v-model="racine" class="mt-1 h-9 w-full border border-[var(--bordure-surface)] bg-[var(--champ)] px-2 font-mono text-sm" aria-label="Racine de destination">
-          <option v-for="r in racines" :key="r.chemin" :value="r.chemin">{{ r.chemin }}</option>
-        </select>
-      </label>
-      <p class="self-end text-sm">Les fichiers vont dans imports / date du jour.</p>
+    <div class="space-y-1">
+      <p class="text-sm">Destination</p>
+      <ComboboxDossier
+        v-model="racine"
+        :dossiers="racines.map((r) => r.chemin)"
+        aria-label="Racine de destination"
+        :avec-tous="false"
+        pleine-largeur
+      />
+      <p class="text-sm">Les fichiers vont dans imports / date du jour.</p>
+      <p class="chemin-mono text-sm">{{ dossierImportAffiche }}</p>
     </div>
     <div
-      class="cursor-pointer border border-dashed border-[var(--amber)] bg-[var(--ivory)] px-4 py-10 text-center text-sm"
+      class="zone-depot cursor-pointer border border-dashed border-[var(--amber)] bg-[var(--ivory)] px-4 py-10 text-center text-sm hover:bg-[color-mix(in_srgb,var(--apricot)_32%,var(--ivory))] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ink)]"
       role="button"
       tabindex="0"
       aria-label="Glisse tes vidéos ou un dossier ici, ou clique pour parcourir"
-      @click="inputFichiers?.click()"
-      @keydown.enter.prevent="inputFichiers?.click()"
+      @click="ouvrirFichiers"
+      @keydown="surToucheZone"
       @dragover.prevent
       @drop="deposer"
     >
+      <Upload class="mx-auto mb-2 size-8 text-[var(--ink)]" aria-hidden="true" />
       <p>Glisse tes vidéos ou un dossier ici, ou clique pour parcourir</p>
-      <button type="button" class="mt-2 underline" @click.stop="inputDossier?.click()">ou choisir un dossier</button>
+      <button type="button" class="mt-2 underline" @click.stop="inputDossier?.click()" @keydown.stop>ou choisir un dossier</button>
       <input ref="inputFichiers" class="hidden" type="file" multiple accept="video/*,.mp4,.mkv,.mov,.avi,.webm,.m4v,.mpg,.mpeg,.ts,.m2ts,.wmv,.flv,.vob" @click.stop @change="(e) => { const t = e.target as HTMLInputElement; if (t.files) ajouterFichiers(t.files); t.value = ''; }" />
       <input ref="inputDossier" class="hidden" type="file" multiple webkitdirectory @click.stop @change="(e) => { const t = e.target as HTMLInputElement; if (t.files) ajouterFichiers(t.files); t.value = ''; }" />
     </div>
@@ -269,7 +305,7 @@ const libelles: Record<string, string> = {
       URL directes, une par ligne
       <textarea v-model="urls" class="mt-1 min-h-20 w-full border border-[var(--bordure-surface)] bg-[var(--champ)] p-2 font-mono text-sm" aria-label="URL des vidéos" />
     </label>
-    <Button @click="importerUrls">Importer les URL</Button>
+    <Button variant="secondary" :disabled="urlsVides" @click="importerUrls">Importer les URL</Button>
     <label class="flex items-center gap-2 text-sm">
       <Checkbox :model-value="analyseApres" @update:model-value="(v) => analyseApres = v === true" />
       Lancer l’analyse une fois l’import terminé
@@ -278,18 +314,20 @@ const libelles: Record<string, string> = {
       <p class="text-sm">
         {{ formaterNombre(totaux.termines) }} / {{ formaterNombre(totaux.total) }} · {{ formaterTaille(totaux.recu) }} / {{ formaterTaille(totaux.taille) }}
       </p>
-      <article v-for="ligne in file" :key="ligne.id" class="grid gap-2 border border-[var(--bordure-surface)] p-2 md:grid-cols-[1fr_8rem_auto]">
-        <div class="min-w-0">
-          <p class="truncate font-mono text-sm" :title="ligne.nom">{{ ligne.nom }}</p>
-          <p class="text-sm">{{ formaterTaille(ligne.recu) }} / {{ formaterTaille(ligne.taille) }} · {{ formaterTaille(Math.round(ligne.debit)) }}/s</p>
-          <Progress :model-value="ligne.taille ? (100 * ligne.recu) / ligne.taille : 0" class="mt-1 h-2" />
-          <p v-if="ligne.erreur" class="text-sm">{{ ligne.erreur }}</p>
+      <article v-for="ligne in file" :key="ligne.id" class="border border-[var(--bordure-surface)]">
+        <div class="grid gap-2 p-2 md:grid-cols-[1fr_8rem_auto]">
+          <div class="min-w-0">
+            <p class="truncate font-mono text-sm" :title="ligne.nom">{{ ligne.nom }}</p>
+            <p class="text-sm">{{ formaterTaille(ligne.recu) }} / {{ formaterTaille(ligne.taille) }} · {{ formaterTaille(Math.round(ligne.debit)) }}/s</p>
+            <p v-if="ligne.erreur" class="text-sm">{{ ligne.erreur }}</p>
+          </div>
+          <span class="badge-statut inline-flex h-fit rounded-[var(--rayon-pilule)] border border-[var(--bordure-surface)] px-2 py-0.5 font-mono text-[12px] uppercase">{{ libelles[ligne.statut] }}</span>
+          <div class="flex gap-1">
+            <Button v-if="ligne.statut === 'en_cours' || ligne.statut === 'en_attente'" variant="outline" size="sm" @click="annuler(ligne)">Annuler</Button>
+            <Button v-if="ligne.statut === 'erreur' || ligne.statut === 'annule'" variant="outline" size="sm" @click="reessayer(ligne)">Réessayer</Button>
+          </div>
         </div>
-        <span class="inline-flex h-fit rounded-[var(--rayon-pilule)] border border-[var(--ink)] px-2 py-0.5 font-mono text-[12px] uppercase">{{ libelles[ligne.statut] }}</span>
-        <div class="flex gap-1">
-          <Button v-if="ligne.statut === 'en_cours' || ligne.statut === 'en_attente'" variant="outline" size="sm" @click="annuler(ligne)">Annuler</Button>
-          <Button v-if="ligne.statut === 'erreur' || ligne.statut === 'annule'" variant="outline" size="sm" @click="reessayer(ligne)">Réessayer</Button>
-        </div>
+        <Progress :model-value="ligne.taille ? (100 * ligne.recu) / ligne.taille : 0" class="h-2 w-full rounded-none" />
       </article>
     </div>
     <p v-if="enCours" class="sr-only">Import en cours</p>
