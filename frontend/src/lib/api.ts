@@ -56,17 +56,17 @@ export const api = {
   job: (id: string) => fetch(`/api/jobs/${id}`).then(lire),
   annulerJob: (id: string) => fetch(`/api/jobs/${id}/annuler`, { method: "POST" }).then(lire),
   resultat: (id: string) => fetch(`/api/jobs/${id}/resultat`).then(lire),
-  apercu: (id: string, chemins?: string[]) =>
+  apercu: (id: string, chemins?: string[], conserves?: string[]) =>
     fetch(`/api/jobs/${id}/rangement/apercu`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ confirmer: false, chemins: chemins ?? null }),
+      body: JSON.stringify({ confirmer: false, chemins: chemins ?? null, conserves: conserves ?? null }),
     }).then(lire),
-  ranger: (id: string, confirmer: boolean, chemins?: string[]) =>
+  ranger: (id: string, confirmer: boolean, chemins?: string[], conserves?: string[]) =>
     fetch(`/api/jobs/${id}/ranger`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ confirmer, chemins: chemins ?? null }),
+      body: JSON.stringify({ confirmer, chemins: chemins ?? null, conserves: conserves ?? null }),
     }).then(lire),
   annulerRangement: (id: string) =>
     fetch(`/api/jobs/${id}/rangement/annuler`, { method: "POST" }).then(lire),

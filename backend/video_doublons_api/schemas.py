@@ -34,6 +34,10 @@ class DemandeRangement(BaseModel):
         default=None,
         description="Si fourni, ne ranger que ces chemins parmi les candidats.",
     )
+    conserves: Optional[List[str]] = Field(
+        default=None,
+        description="Chemins à conserver dans leur groupe. Par défaut, la référence de chaque groupe.",
+    )
 
 
 class JobResume(BaseModel):

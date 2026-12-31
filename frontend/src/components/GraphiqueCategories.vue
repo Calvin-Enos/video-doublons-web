@@ -2,29 +2,48 @@
 import { computed } from "vue";
 import VChart from "vue-echarts";
 import { use } from "echarts/core";
-import { BarChart } from "echarts/charts";
-import { GridComponent, TooltipComponent } from "echarts/components";
+import { PieChart } from "echarts/charts";
+import { TooltipComponent, LegendComponent } from "echarts/components";
 import { CanvasRenderer } from "echarts/renderers";
 
-use([BarChart, GridComponent, TooltipComponent, CanvasRenderer]);
+use([PieChart, TooltipComponent, LegendComponent, CanvasRenderer]);
 
 const props = defineProps<{ donnees: Record<string, number>; sombre: boolean }>();
 
+const couleurs: Record<string, string> = {
+  "copie exacte": "#991b1b",
+  doublon: "#9a3412",
+  "peut-être coupée": "#d97706",
+  extrait: "#9a3412",
+  "à vérifier": "#ca8a04",
+};
+
 const option = computed(() => {
-  const noms = Object.keys(props.donnees);
-  const valeurs = Object.values(props.donnees);
   const texte = props.sombre ? "#f4efe6" : "#1c1915";
+  const data = Object.entries(props.donnees).map(([name, value]) => ({
+    name,
+    value,
+    itemStyle: { color: couleurs[name] || "#075985" },
+  }));
   return {
     animation: true,
-    tooltip: { trigger: "axis" },
-    grid: { left: 8, right: 8, top: 16, bottom: 28, containLabel: true },
-    xAxis: { type: "category", data: noms, axisLabel: { color: texte, interval: 0, rotate: noms.length > 2 ? 20 : 0 } },
-    yAxis: { type: "value", minInterval: 1, axisLabel: { color: texte } },
-    series: [{ type: "bar", data: valeurs, itemStyle: { color: "#1f4e79", borderRadius: [6, 6, 0, 0] } }],
+    animationDuration: 600,
+    tooltip: { trigger: "item" },
+    legend: { bottom: 0, textStyle: { color: texte } },
+    series: [
+      {
+        type: "pie",
+        radius: ["46%", "68%"],
+        center: ["50%", "44%"],
+        avoidLabelOverlap: true,
+        label: { show: data.length > 1, color: texte, formatter: "{b}\n{c}" },
+        data: data.length ? data : [{ name: "aucune", value: 1, itemStyle: { color: "#94a3b8" } }],
+      },
+    ],
   };
 });
 </script>
 
 <template>
-  <VChart :option="option" autoresize :style="{ height: '180px', width: '100%' }" />
+  <VChart :option="option" autoresize :style="{ height: '240px', width: '100%' }" />
 </template>

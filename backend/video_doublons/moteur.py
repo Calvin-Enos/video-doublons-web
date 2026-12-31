@@ -31,6 +31,7 @@ from .modeles import (
 )
 from .parallele import en_parallele
 from .rangement import annuler_rangement, ranger as ranger_doublons
+from .selection import planifier_rangement
 
 ProgressionCb = Optional[Callable[[Progression], None]]
 
@@ -244,29 +245,18 @@ class Moteur:
         progression: ProgressionCb = None,
         annulation: Optional[Annulation] = None,
         chemins: Optional[List[str]] = None,
+        conserves: Optional[List[str]] = None,
     ):
         ctx = self._contexte(None, annulation, progression)
-        voulu = None
-        if chemins is not None:
-            voulu = set()
-            for c in chemins:
-                try:
-                    voulu.add(str(Path(c).resolve()))
-                except OSError:
-                    voulu.add(str(c))
         if isinstance(resultat, ResultatComparaison):
-            choisis = getattr(resultat, "_a_ranger", None)
-            if choisis is None:
+            if getattr(resultat, "_a_ranger", None) is None:
                 raise ValueError("résultat de comparaison incomplet : relancer comparer_dossiers")
-            if voulu is not None:
-                choisis = [d for d in choisis if str(d.video.chemin.resolve()) in voulu]
+            choisis, _gardes = planifier_rangement(resultat, chemins, conserves)
             return ranger_doublons(choisis, Path(resultat.dossier_b), seulement_sous=Path(resultat.dossier_b),
                                    ctx=ctx, annulation=annulation)
-        choisis = getattr(resultat, "_doublons", None)
-        if choisis is None:
+        if getattr(resultat, "_doublons", None) is None:
             raise ValueError("résultat d'analyse incomplet : relancer analyser")
-        if voulu is not None:
-            choisis = [d for d in choisis if str(d.video.chemin.resolve()) in voulu]
+        choisis, _gardes = planifier_rangement(resultat, chemins, conserves)
         return ranger_doublons(choisis, Path(resultat.dossier), ctx=ctx, annulation=annulation)
 
     def annuler(self, journal):

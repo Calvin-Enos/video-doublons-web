@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
 import { Toaster, toast } from "vue-sonner";
-import { Moon, Sun, LayoutGrid, Table2, Clapperboard } from "lucide-vue-next";
+import {
+  Clapperboard, Film, FolderOpen, HardDrive, LayoutGrid, Moon, Search, Sun, Table2, Layers,
+} from "lucide-vue-next";
 import { motion } from "motion-v";
 import CheminFichier from "@/components/CheminFichier.vue";
 import BadgeCategorie from "@/components/BadgeCategorie.vue";
@@ -9,8 +11,24 @@ import ApercuSurvol from "@/components/ApercuSurvol.vue";
 import LecteurVideo from "@/components/LecteurVideo.vue";
 import GraphiqueCategories from "@/components/GraphiqueCategories.vue";
 import TableauVideos from "@/components/TableauVideos.vue";
-import { api, type Element, type Video } from "@/lib/api";
-import { formaterDuree, formaterTaille } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Progress } from "@/components/ui/progress";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import {
+  Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
+} from "@/components/ui/dialog";
+import { api, type Video } from "@/lib/api";
+import { construireGroupes, type LigneGroupe } from "@/lib/groupes";
+import { formaterDuree, formaterTaille, pluriel } from "@/lib/utils";
+
+const CLE_DERNIERE = "video-doublons-derniere-analyse";
 
 const sombre = ref(false);
 const racines = ref<{ chemin: string; nom: string }[]>([]);
@@ -22,54 +40,83 @@ const internes = ref(false);
 const ssd = ref(false);
 const jobId = ref("");
 const statut = ref("");
+const chargement = ref(false);
 const progression = ref<{ etape: string; actuel: number; total: number; fichier: string; pourcent: number } | null>(null);
 const resultat = ref<any>(null);
+const derniere = ref<any>(null);
 const vue = ref<"galerie" | "tableau">("galerie");
 const recherche = ref("");
-const filtreDossier = ref("");
-const filtreCategorie = ref("");
+const filtreDossier = ref("tous");
+const filtreCategorie = ref("toutes");
 const selection = ref<string[]>([]);
+const conserves = ref<Record<string, string>>({});
+const dialogueOuvert = ref(false);
 const apercuPlan = ref<any>(null);
-const comparaison = ref<{ gauche: Video; droite: Video } | null>(null);
+const rangementFait = ref(false);
+const comparaison = ref<{ gauche: LigneGroupe; droite: LigneGroupe; groupeRef: string } | null>(null);
 const tableau = ref<{ exporterCsv: () => void } | null>(null);
 
-const elements = computed<Element[]>(() => {
-  if (!resultat.value) return [];
-  if (resultat.value.type === "analyse") {
-    const vus = new Set<string>();
-    const lignes: Element[] = [];
-    for (const item of [...resultat.value.a_ranger, ...resultat.value.doublons, ...resultat.value.extraits]) {
-      if (!vus.has(item.video.chemin)) {
-        vus.add(item.video.chemin);
-        lignes.push(item);
-      }
-    }
-    return lignes;
-  }
-  return [...(resultat.value.deja || []), ...(resultat.value.a_verifier || [])];
-});
+const vueGroupes = computed(() => construireGroupes(resultat.value, conserves.value));
 
-const videos = computed<Video[]>(() => {
-  if (!resultat.value) return [];
-  if (resultat.value.type === "analyse") return resultat.value.videos;
-  return [...resultat.value.seulement_a, ...resultat.value.seulement_b, ...elements.value.map((e) => e.video)];
-});
-
-const filtrees = computed(() => {
+const lignesVisibles = computed(() => {
   const q = recherche.value.trim().toLowerCase();
-  return elements.value.filter((e) => {
-    if (filtreCategorie.value && e.categorie !== filtreCategorie.value) return false;
-    if (filtreDossier.value && !e.video.dossier.includes(filtreDossier.value)) return false;
-    if (q && !`${e.video.chemin} ${e.reference.chemin}`.toLowerCase().includes(q)) return false;
+  const lignes: LigneGroupe[] = [];
+  for (const groupe of vueGroupes.value.groupes) {
+    for (const ligne of groupe.lignes) lignes.push(ligne);
+  }
+  for (const video of vueGroupes.value.uniques) {
+    lignes.push({
+      video,
+      categorie: (resultat.value?.a_verifier || []).some((item: any) => item.a?.chemin === video.chemin || item.b?.chemin === video.chemin) ? "à vérifier" : "unique",
+      aRanger: false,
+      conserve: true,
+      reference: video,
+    });
+  }
+  return lignes.filter((ligne) => {
+    if (filtreCategorie.value === "uniques" && ligne.categorie !== "unique") return false;
+    if (filtreCategorie.value !== "toutes" && filtreCategorie.value !== "uniques" && ligne.categorie !== filtreCategorie.value) return false;
+    if (filtreDossier.value !== "tous" && ligne.video.dossier !== filtreDossier.value) return false;
+    if (q && !ligne.video.chemin.toLowerCase().includes(q)) return false;
     return true;
   });
 });
 
-const dossiers = computed(() => [...new Set(videos.value.map((v) => v.dossier))].sort());
+const groupesVisibles = computed(() => {
+  const chemins = new Set(lignesVisibles.value.map((l) => l.video.chemin));
+  return vueGroupes.value.groupes
+    .map((groupe) => ({ ...groupe, lignes: groupe.lignes.filter((l) => chemins.has(l.video.chemin)) }))
+    .filter((groupe) => groupe.lignes.length);
+});
+
+const uniquesVisibles = computed(() =>
+  lignesVisibles.value.filter((l) => l.categorie === "unique").map((l) => l.video),
+);
+
+const nbARanger = computed(() =>
+  vueGroupes.value.groupes.reduce((n, g) => n + g.lignes.filter((l) => l.aRanger).length, 0)
+  || (resultat.value?.a_ranger || []).length,
+);
+
+const dossiers = computed(() => {
+  const videos: Video[] = resultat.value?.type === "analyse"
+    ? resultat.value.videos
+    : lignesVisibles.value.map((l) => l.video);
+  return [...new Set(videos.map((v) => v.dossier))].sort();
+});
+
+const listeConserves = computed(() => Object.values(conserves.value).length
+  ? vueGroupes.value.groupes.map((g) => g.conserve.chemin)
+  : undefined);
 
 function basculerTheme() {
   sombre.value = !sombre.value;
   document.documentElement.classList.toggle("dark", sombre.value);
+}
+
+function memoriser() {
+  if (!resultat.value || !jobId.value) return;
+  localStorage.setItem(CLE_DERNIERE, JSON.stringify({ jobId: jobId.value, resultat: resultat.value }));
 }
 
 async function chargerConfig() {
@@ -80,6 +127,17 @@ async function chargerConfig() {
   } catch (e) {
     toast.error(e instanceof Error ? e.message : "Configuration illisible");
   }
+  const brut = localStorage.getItem(CLE_DERNIERE);
+  if (brut) {
+    try { derniere.value = JSON.parse(brut); } catch { derniere.value = null; }
+  }
+}
+
+function reprendreDerniere() {
+  if (!derniere.value) return;
+  jobId.value = derniere.value.jobId;
+  resultat.value = derniere.value.resultat;
+  conserves.value = {};
 }
 
 function suivre(id: string) {
@@ -89,10 +147,14 @@ function suivre(id: string) {
   });
   source.addEventListener("fin", async () => {
     source.close();
+    chargement.value = false;
     const job = await api.job(id);
     statut.value = job.statut;
     if (job.statut === "termine") {
       resultat.value = await api.resultat(id);
+      conserves.value = {};
+      rangementFait.value = false;
+      memoriser();
       toast.success("Analyse terminée");
     } else if (job.statut === "erreur") {
       toast.error(job.erreur || "Erreur");
@@ -104,6 +166,8 @@ async function lancer() {
   try {
     resultat.value = null;
     apercuPlan.value = null;
+    comparaison.value = null;
+    chargement.value = true;
     const job = mode.value === "analyse"
       ? await api.analyser(dossier.value, ssd.value)
       : await api.comparer(dossierA.value, dossierB.value, internes.value, ssd.value);
@@ -112,6 +176,7 @@ async function lancer() {
     suivre(job.id);
     toast.message("Analyse lancée");
   } catch (e) {
+    chargement.value = false;
     toast.error(e instanceof Error ? e.message : "Lancement impossible");
   }
 }
@@ -120,217 +185,334 @@ async function annuler() {
   if (!jobId.value) return;
   await api.annulerJob(jobId.value);
   statut.value = "annule";
+  chargement.value = false;
   toast.message("Annulation demandée");
 }
 
 async function preparerRangement(chemins?: string[]) {
   if (!jobId.value) return;
-  apercuPlan.value = await api.apercu(jobId.value, chemins);
+  try {
+    apercuPlan.value = await api.apercu(jobId.value, chemins, listeConserves.value);
+    dialogueOuvert.value = true;
+  } catch (e) {
+    toast.error(e instanceof Error ? e.message : "Rangement impossible");
+  }
 }
 
 async function confirmerRangement() {
   if (!jobId.value || !apercuPlan.value) return;
   const chemins = apercuPlan.value.deplacements.map((d: any) => d.source.chemin);
-  await api.ranger(jobId.value, true, chemins);
+  await api.ranger(jobId.value, true, chemins, listeConserves.value);
+  dialogueOuvert.value = false;
   apercuPlan.value = null;
+  rangementFait.value = true;
   resultat.value = await api.resultat(jobId.value);
-  toast.success("Fichiers rangés dans _doublons");
+  memoriser();
+  toast.success("Fichiers rangés dans _doublons", {
+    action: { label: "Annuler le rangement", onClick: () => { void annulerRangement(); } },
+  });
 }
 
 async function annulerRangement() {
   if (!jobId.value) return;
   await api.annulerRangement(jobId.value);
+  rangementFait.value = false;
   toast.success("Rangement annulé");
 }
 
-function garderCelleCi(element: Element) {
-  const autres = elements.value
-    .filter((e) => e.reference.chemin === element.reference.chemin && e.video.chemin !== element.video.chemin && e.a_ranger)
-    .map((e) => e.video.chemin);
-  preparerRangement(autres);
+function garderCelleCi(ligne: LigneGroupe, referenceDefaut: string) {
+  conserves.value = { ...conserves.value, [referenceDefaut]: ligne.video.chemin };
+  toast.success(`Conservé : ${ligne.video.nom}`);
 }
 
-function garderMeilleureResolution() {
-  const parRef = new Map<string, Element[]>();
-  for (const e of elements.value) {
-    const liste = parRef.get(e.reference.chemin) || [];
-    liste.push(e);
-    parRef.set(e.reference.chemin, liste);
-  }
-  const aRanger: string[] = [];
-  for (const [ref, copies] of parRef) {
-    const candidats = [
-      { chemin: ref, pixels: 0 },
-      ...copies.map((c) => ({ chemin: c.video.chemin, pixels: c.video.largeur * c.video.hauteur })),
-    ];
-    const meilleure = candidats.sort((a, b) => b.pixels - a.pixels)[0];
-    for (const c of copies) {
-      if (c.video.chemin !== meilleure.chemin && c.a_ranger) aRanger.push(c.video.chemin);
-    }
-  }
-  preparerRangement(aRanger);
-}
-
-function ouvrirComparaison(element: Element) {
-  comparaison.value = { gauche: element.reference, droite: element.video };
+function ouvrirComparaison(ligne: LigneGroupe, groupeRef: string) {
+  const autre = ligne.reference.chemin === ligne.video.chemin
+    ? vueGroupes.value.groupes.flatMap((g) => g.lignes).find((l) => l.reference.chemin === ligne.video.chemin && !l.conserve)
+    : vueGroupes.value.groupes.flatMap((g) => g.lignes).find((l) => l.video.chemin === ligne.reference.chemin);
+  if (!autre) return;
+  comparaison.value = { gauche: autre, droite: ligne, groupeRef };
 }
 
 function exporterRapport() {
-  if (tableau.value) tableau.value.exporterCsv();
-  else {
-    const blob = new Blob([JSON.stringify(resultat.value, null, 2)], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "rapport-doublons.json";
-    a.click();
-    URL.revokeObjectURL(url);
-  }
+  tableau.value?.exporterCsv();
+}
+
+function morceauxDestination(chemin: string) {
+  const marque = "_doublons/";
+  const i = chemin.indexOf(marque);
+  if (i < 0) return { avant: chemin, milieu: "", apres: "" };
+  return { avant: chemin.slice(0, i), milieu: marque, apres: chemin.slice(i + marque.length) };
+}
+
+function meilleure(a: number, b: number, cote: "gauche" | "droite") {
+  if (a === b) return false;
+  return cote === "gauche" ? a > b : b > a;
 }
 
 onMounted(chargerConfig);
 </script>
 
 <template>
-  <div class="min-h-screen">
-    <Toaster position="top-right" />
-    <header class="border-b border-[color:var(--trait)] bg-[color:var(--carte)]">
-      <div class="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-4">
-        <div>
-          <p class="text-sm text-sky-800 dark:text-sky-200">Doublons vidéo</p>
-          <h1 class="text-2xl font-semibold">Tableau de bord</h1>
-        </div>
-        <button type="button" class="rounded-full border border-[color:var(--trait)] p-2" :aria-label="sombre ? 'Mode clair' : 'Mode sombre'" @click="basculerTheme">
-          <Sun v-if="sombre" class="h-4 w-4" />
-          <Moon v-else class="h-4 w-4" />
-        </button>
-      </div>
-    </header>
-
-    <main class="mx-auto max-w-7xl space-y-6 px-4 py-6">
-      <motion.section class="rounded-2xl border border-[color:var(--trait)] bg-[color:var(--carte)] p-4" :initial="{ opacity: 0, y: 8 }" :animate="{ opacity: 1, y: 0 }">
-        <div class="mb-3 flex gap-2">
-          <button type="button" class="rounded-lg px-3 py-1.5 text-sm" :class="mode === 'analyse' ? 'bg-sky-800 text-white' : 'border'" @click="mode = 'analyse'">Analyser un dossier</button>
-          <button type="button" class="rounded-lg px-3 py-1.5 text-sm" :class="mode === 'comparaison' ? 'bg-sky-800 text-white' : 'border'" @click="mode = 'comparaison'">Comparer A/B</button>
-        </div>
-        <div v-if="mode === 'analyse'" class="grid gap-2 md:grid-cols-[1fr_auto]">
-          <input v-model="dossier" class="rounded-lg border border-[color:var(--trait)] bg-transparent px-3 py-2 font-mono text-sm" aria-label="Dossier à analyser" />
-          <button type="button" class="rounded-lg bg-sky-800 px-4 py-2 text-white" @click="lancer">Lancer</button>
-        </div>
-        <div v-else class="grid gap-2 md:grid-cols-2">
-          <input v-model="dossierA" class="rounded-lg border px-3 py-2 font-mono text-sm" aria-label="Dossier A" placeholder="Dossier A, référence" />
-          <input v-model="dossierB" class="rounded-lg border px-3 py-2 font-mono text-sm" aria-label="Dossier B" placeholder="Dossier B" />
-          <label class="flex items-center gap-2 text-sm"><input v-model="internes" type="checkbox" /> Doublons internes</label>
-          <button type="button" class="rounded-lg bg-sky-800 px-4 py-2 text-white" @click="lancer">Comparer</button>
-        </div>
-        <label class="mt-2 flex items-center gap-2 text-sm"><input v-model="ssd" type="checkbox" /> Mode SSD</label>
-        <p v-if="racines.length" class="mt-2 text-sm text-[color:var(--muet)]">Racines : {{ racines.map((r) => r.chemin).join(" · ") }}</p>
-        <div v-if="statut === 'en_cours' || statut === 'en_attente'" class="mt-3">
-          <div class="mb-1 flex justify-between text-sm">
-            <span>{{ progression?.etape || "en cours" }} {{ progression?.actuel || 0 }}/{{ progression?.total || 0 }}</span>
-            <button type="button" class="text-amber-700" @click="annuler">Annuler</button>
-          </div>
-          <div class="h-2 overflow-hidden rounded bg-black/10">
-            <div class="h-full bg-sky-700" :style="{ width: `${progression?.pourcent || 0}%` }" />
-          </div>
-          <p v-if="progression?.fichier" class="mt-1 truncate font-mono text-xs" :title="progression.fichier">{{ progression.fichier }}</p>
-        </div>
-      </motion.section>
-
-      <section v-if="resultat" class="grid gap-3 md:grid-cols-4">
-        <article class="rounded-2xl border border-[color:var(--trait)] bg-[color:var(--carte)] p-4">
-          <p class="text-sm text-sky-800 dark:text-sky-200">Vidéos analysées</p>
-          <p class="text-3xl font-semibold">{{ resultat.stats.nb_videos }}</p>
-        </article>
-        <article class="rounded-2xl border border-[color:var(--trait)] bg-[color:var(--carte)] p-4">
-          <p class="text-sm text-sky-800 dark:text-sky-200">Groupes</p>
-          <p class="text-3xl font-semibold">{{ resultat.stats.nb_groupes }}</p>
-        </article>
-        <article class="rounded-2xl border border-[color:var(--trait)] bg-[color:var(--carte)] p-4">
-          <p class="text-sm text-sky-800 dark:text-sky-200">Espace récupérable</p>
-          <p class="text-3xl font-semibold">{{ formaterTaille(resultat.stats.espace_recuperable) }}</p>
-        </article>
-        <article class="rounded-2xl border border-[color:var(--trait)] bg-[color:var(--carte)] p-4 md:col-span-1">
-          <p class="text-sm text-sky-800 dark:text-sky-200">Par catégorie</p>
-          <GraphiqueCategories :donnees="resultat.stats.par_categorie" :sombre="sombre" />
-        </article>
-      </section>
-
-      <section v-if="resultat" class="space-y-3">
-        <div class="flex flex-wrap items-center gap-2">
-          <input v-model="recherche" class="rounded-lg border px-3 py-2" placeholder="Recherche" aria-label="Recherche" />
-          <select v-model="filtreDossier" class="rounded-lg border bg-transparent px-3 py-2" aria-label="Filtrer par dossier">
-            <option value="">Tous les dossiers</option>
-            <option v-for="d in dossiers" :key="d" :value="d">{{ d }}</option>
-          </select>
-          <select v-model="filtreCategorie" class="rounded-lg border bg-transparent px-3 py-2" aria-label="Filtrer par catégorie">
-            <option value="">Toutes catégories</option>
-            <option>copie exacte</option>
-            <option>doublon</option>
-            <option>peut-être coupée</option>
-            <option>extrait</option>
-          </select>
-          <button type="button" class="rounded-lg border p-2" aria-label="Vue galerie" @click="vue = 'galerie'"><LayoutGrid class="h-4 w-4" /></button>
-          <button type="button" class="rounded-lg border p-2" aria-label="Vue tableau" @click="vue = 'tableau'"><Table2 class="h-4 w-4" /></button>
-          <button type="button" class="rounded-lg border px-3 py-2 text-sm" @click="preparerRangement()">Ranger les doublons</button>
-          <button type="button" class="rounded-lg border px-3 py-2 text-sm" @click="garderMeilleureResolution">Garder la meilleure résolution</button>
-          <button type="button" class="rounded-lg border px-3 py-2 text-sm" @click="preparerRangement(selection)">Ranger la sélection</button>
-          <button type="button" class="rounded-lg border px-3 py-2 text-sm" @click="annulerRangement">Annuler le rangement</button>
-          <button type="button" class="rounded-lg border px-3 py-2 text-sm" @click="exporterRapport">Exporter</button>
-        </div>
-
-        <div v-if="vue === 'galerie'" class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          <article v-for="element in filtrees" :key="element.video.chemin" class="rounded-2xl border border-[color:var(--trait)] bg-[color:var(--carte)] p-3">
-            <ApercuSurvol :miniature="element.video.miniature" :apercu="element.video.apercu" :meta-url="element.video.apercu_meta" :nom="element.video.nom" />
-            <div class="mt-2 flex items-center justify-between gap-2">
-              <BadgeCategorie :categorie="element.categorie" :a-ranger="element.a_ranger" />
-              <span class="text-xs text-[color:var(--muet)]">{{ formaterDuree(element.video.duree) }} · {{ formaterTaille(element.video.taille) }}</span>
-            </div>
-            <div class="mt-2">
-              <CheminFichier :chemin="element.video.chemin" :dossier="element.video.dossier" :nom="element.video.nom" />
-            </div>
-            <div class="mt-2 flex flex-wrap gap-2">
-              <button type="button" class="rounded border px-2 py-1 text-xs" @click="ouvrirComparaison(element)">Comparer les lecteurs</button>
-              <button type="button" class="rounded border px-2 py-1 text-xs" @click="garderCelleCi(element)">Garder celle-ci</button>
-            </div>
-          </article>
-        </div>
-        <TableauVideos v-else ref="tableau" :lignes="filtrees" @selection="selection = $event" />
-      </section>
-
-      <section v-if="comparaison" class="rounded-2xl border border-[color:var(--trait)] bg-[color:var(--carte)] p-4">
-        <div class="mb-3 flex items-center gap-2 text-sky-800 dark:text-sky-200">
-          <Clapperboard class="h-4 w-4" />
-          <h2 class="font-medium">Comparaison côte à côte</h2>
-        </div>
-        <div class="grid gap-3 md:grid-cols-2">
+  <TooltipProvider>
+    <div class="min-h-screen overflow-x-hidden bg-background text-foreground">
+      <Toaster position="bottom-right" :theme="sombre ? 'dark' : 'light'" rich-colors close-button />
+      <header class="border-b bg-card">
+        <div class="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-4">
           <div>
-            <LecteurVideo :src="comparaison.gauche.flux" :titre="comparaison.gauche.nom" />
-            <CheminFichier class="mt-2" :chemin="comparaison.gauche.chemin" :dossier="comparaison.gauche.dossier" :nom="comparaison.gauche.nom" />
-            <p class="text-sm">{{ formaterDuree(comparaison.gauche.duree) }} · {{ comparaison.gauche.largeur }}x{{ comparaison.gauche.hauteur }} · {{ formaterTaille(comparaison.gauche.taille) }}</p>
+            <p class="text-sm text-sky-800 dark:text-sky-200">Doublons vidéo</p>
+            <h1 class="text-2xl font-semibold">Tableau de bord</h1>
           </div>
-          <div>
-            <LecteurVideo :src="comparaison.droite.flux" :titre="comparaison.droite.nom" />
-            <CheminFichier class="mt-2" :chemin="comparaison.droite.chemin" :dossier="comparaison.droite.dossier" :nom="comparaison.droite.nom" />
-            <p class="text-sm">{{ formaterDuree(comparaison.droite.duree) }} · {{ comparaison.droite.largeur }}x{{ comparaison.droite.hauteur }} · {{ formaterTaille(comparaison.droite.taille) }}</p>
-          </div>
+          <Button variant="outline" size="icon" :aria-label="sombre ? 'Mode clair' : 'Mode sombre'" @click="basculerTheme">
+            <Sun v-if="sombre" />
+            <Moon v-else />
+          </Button>
         </div>
-      </section>
+      </header>
 
-      <section v-if="apercuPlan" class="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-amber-950 dark:bg-amber-950/30 dark:text-amber-50">
-        <h2 class="font-medium">Simulation de rangement</h2>
-        <p class="text-sm">{{ apercuPlan.nb }} fichier(s), {{ formaterTaille(apercuPlan.octets) }}</p>
-        <ul class="mt-2 space-y-2">
-          <li v-for="dep in apercuPlan.deplacements" :key="dep.source.chemin" class="grid gap-1 md:grid-cols-2">
-            <CheminFichier :chemin="dep.source.chemin" :dossier="dep.source.dossier" :nom="dep.source.nom" />
-            <CheminFichier :chemin="dep.destination.chemin" :dossier="dep.destination.dossier" :nom="dep.destination.nom" />
-          </li>
-        </ul>
-        <div class="mt-3 flex gap-2">
-          <button type="button" class="rounded-lg bg-amber-700 px-3 py-2 text-white" @click="confirmerRangement">Confirmer le rangement</button>
-          <button type="button" class="rounded-lg border px-3 py-2" @click="apercuPlan = null">Fermer</button>
-        </div>
-      </section>
-    </main>
-  </div>
+      <main class="mx-auto max-w-7xl space-y-6 px-4 py-6">
+        <motion.div :initial="{ opacity: 0, y: 8 }" :animate="{ opacity: 1, y: 0 }">
+          <Card>
+            <CardHeader>
+              <CardTitle class="text-sky-800 dark:text-sky-200">Lancer une analyse</CardTitle>
+            </CardHeader>
+            <CardContent class="space-y-3">
+              <Tabs v-model="mode">
+                <TabsList variant="line">
+                  <TabsTrigger value="analyse">Analyser un dossier</TabsTrigger>
+                  <TabsTrigger value="comparaison">Comparer A/B</TabsTrigger>
+                </TabsList>
+                <TabsContent value="analyse" class="mt-3 grid gap-2 md:grid-cols-[1fr_auto]">
+                  <Input v-model="dossier" class="font-mono" aria-label="Dossier à analyser" />
+                  <Button @click="lancer"><Search /> Lancer</Button>
+                </TabsContent>
+                <TabsContent value="comparaison" class="mt-3 grid gap-2 md:grid-cols-2">
+                  <Input v-model="dossierA" class="font-mono" aria-label="Dossier A" placeholder="Dossier A, référence" />
+                  <Input v-model="dossierB" class="font-mono" aria-label="Dossier B" placeholder="Dossier B" />
+                  <label class="flex items-center gap-2 text-sm"><Checkbox v-model="internes" /> Doublons internes</label>
+                  <Button @click="lancer">Comparer</Button>
+                </TabsContent>
+              </Tabs>
+              <label class="flex items-center gap-2 text-sm">
+                <Checkbox v-model="ssd" />
+                Mode SSD
+              </label>
+              <p class="text-xs text-muted-foreground">Sur SSD, les gros fichiers sont lus en parallèle. Sur disque dur, laissez cette option décochée.</p>
+              <p v-if="racines.length > 1" class="font-mono text-xs text-foreground">Racines autorisées : {{ racines.map((r) => r.chemin).join(" · ") }}</p>
+              <div v-if="chargement || statut === 'en_cours' || statut === 'en_attente'" class="space-y-2">
+                <div class="flex items-center justify-between text-sm">
+                  <span>{{ progression?.etape || "en cours" }} · {{ progression?.actuel || 0 }}/{{ progression?.total || 0 }}</span>
+                  <Button variant="destructive" size="sm" @click="annuler">Annuler</Button>
+                </div>
+                <Progress :model-value="progression?.pourcent || 0" />
+                <p v-if="progression?.fichier" class="truncate font-mono text-sm" :title="progression.fichier">{{ progression.fichier }}</p>
+                <div class="grid gap-2 md:grid-cols-3">
+                  <Skeleton class="h-16" /><Skeleton class="h-16" /><Skeleton class="h-16" />
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+        </motion.div>
+
+        <Card v-if="!resultat && !chargement">
+          <CardContent class="flex flex-col items-center gap-3 py-12 text-center">
+            <FolderOpen class="size-10 text-sky-800" />
+            <h2 class="text-lg font-medium">Aucune analyse pour le moment</h2>
+            <p class="max-w-md text-sm text-muted-foreground">Indique un dossier autorisé, puis lance l’analyse. Chaque groupe montrera la vidéo conservée, puis ses doublons.</p>
+            <Button v-if="derniere" variant="outline" @click="reprendreDerniere">Revoir la dernière analyse</Button>
+          </CardContent>
+        </Card>
+
+        <section v-if="resultat" class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <Card>
+            <CardHeader class="flex flex-row items-center justify-between py-3">
+              <CardTitle class="text-sm text-sky-800 dark:text-sky-200">Vidéos analysées</CardTitle>
+              <Film class="size-4 text-sky-800" />
+            </CardHeader>
+            <CardContent class="pb-4"><p class="text-2xl font-semibold">{{ resultat.stats.nb_videos }}</p></CardContent>
+          </Card>
+          <Card>
+            <CardHeader class="flex flex-row items-center justify-between py-3">
+              <CardTitle class="text-sm text-sky-800 dark:text-sky-200">Groupes</CardTitle>
+              <Layers class="size-4 text-sky-800" />
+            </CardHeader>
+            <CardContent class="pb-4"><p class="text-2xl font-semibold">{{ resultat.stats.nb_groupes }}</p></CardContent>
+          </Card>
+          <Card>
+            <CardHeader class="flex flex-row items-center justify-between py-3">
+              <CardTitle class="text-sm text-sky-800 dark:text-sky-200">Espace récupérable</CardTitle>
+              <HardDrive class="size-4 text-sky-800" />
+            </CardHeader>
+            <CardContent class="pb-4"><p class="text-2xl font-semibold">{{ formaterTaille(resultat.stats.espace_recuperable) }}</p></CardContent>
+          </Card>
+        </section>
+        <Card v-if="resultat">
+          <CardHeader class="py-3"><CardTitle class="text-sm text-sky-800 dark:text-sky-200">Par catégorie</CardTitle></CardHeader>
+          <CardContent><GraphiqueCategories :donnees="resultat.stats.par_categorie" :sombre="sombre" /></CardContent>
+        </Card>
+
+        <section v-if="resultat" class="space-y-4">
+          <div class="flex flex-wrap items-center gap-2 text-xs">
+            <span class="text-muted-foreground">Légende</span>
+            <BadgeCategorie categorie="conservé" />
+            <BadgeCategorie categorie="unique" />
+            <BadgeCategorie categorie="peut-être coupée" />
+            <BadgeCategorie categorie="doublon" :a-ranger="true" />
+            <BadgeCategorie categorie="copie exacte" />
+          </div>
+
+          <div class="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+            <div class="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:items-center">
+              <div class="relative min-w-48 flex-1">
+                <Search class="pointer-events-none absolute top-2 left-2 size-4 text-muted-foreground" />
+                <Input v-model="recherche" class="pl-8" placeholder="Recherche" aria-label="Recherche" />
+              </div>
+              <Select v-model="filtreDossier">
+                <SelectTrigger class="w-full sm:w-52" aria-label="Filtrer par dossier"><SelectValue placeholder="Tous les dossiers" /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="tous">Tous les dossiers</SelectItem>
+                  <SelectItem v-for="d in dossiers" :key="d" :value="d">{{ d }}</SelectItem>
+                </SelectContent>
+              </Select>
+              <Select v-model="filtreCategorie">
+                <SelectTrigger class="w-full sm:w-48" aria-label="Filtrer par catégorie"><SelectValue placeholder="Toutes catégories" /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="toutes">Toutes catégories</SelectItem>
+                  <SelectItem value="uniques">Uniques</SelectItem>
+                  <SelectItem value="conservé">conservé</SelectItem>
+                  <SelectItem value="copie exacte">copie exacte</SelectItem>
+                  <SelectItem value="doublon">doublon</SelectItem>
+                  <SelectItem value="peut-être coupée">peut-être coupée</SelectItem>
+                  <SelectItem value="extrait">extrait</SelectItem>
+                  <SelectItem value="à vérifier">à vérifier</SelectItem>
+                </SelectContent>
+              </Select>
+              <ToggleGroup type="single" :model-value="vue" @update:model-value="(v) => { if (v === 'galerie' || v === 'tableau') vue = v; }">
+                <ToggleGroupItem value="galerie" aria-label="Vue galerie"><LayoutGrid /></ToggleGroupItem>
+                <ToggleGroupItem value="tableau" aria-label="Vue tableau"><Table2 /></ToggleGroupItem>
+              </ToggleGroup>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <Button @click="preparerRangement()">Ranger les doublons ({{ nbARanger }})</Button>
+              <Button variant="outline" @click="exporterRapport">Exporter</Button>
+              <Button v-if="rangementFait" variant="destructive" @click="annulerRangement">Annuler le rangement</Button>
+            </div>
+          </div>
+
+          <div v-if="vue === 'galerie'" class="space-y-4">
+            <Card v-for="groupe in groupesVisibles" :key="groupe.conserve.chemin" class="shadow-sm">
+              <CardHeader>
+                <CardTitle class="text-base">
+                  Groupe {{ groupe.numero }} · {{ pluriel(groupe.lignes.length, "vidéo") }} · {{ formaterTaille(groupe.recuperable) }} récupérables
+                </CardTitle>
+              </CardHeader>
+              <CardContent class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                <motion.article
+                  v-for="ligne in groupe.lignes"
+                  :key="ligne.video.chemin"
+                  class="rounded-xl border p-3 shadow-sm"
+                  :class="ligne.conserve ? 'border-emerald-700' : ''"
+                  :while-hover="{ y: -3 }"
+                >
+                  <ApercuSurvol :miniature="ligne.video.miniature" :apercu="ligne.video.apercu" :meta-url="ligne.video.apercu_meta" :nom="ligne.video.nom" />
+                  <div class="mt-2 flex items-center justify-between gap-2">
+                    <BadgeCategorie :categorie="ligne.categorie" :a-ranger="ligne.aRanger" />
+                    <span class="text-xs text-muted-foreground">{{ formaterDuree(ligne.video.duree) }} · {{ formaterTaille(ligne.video.taille) }}</span>
+                  </div>
+                  <div class="mt-2">
+                    <CheminFichier :chemin="ligne.video.chemin" :dossier="ligne.video.dossier" :nom="ligne.video.nom" />
+                  </div>
+                  <div class="mt-2 flex flex-wrap gap-2">
+                    <Button variant="outline" size="sm" @click="ouvrirComparaison(ligne, groupe.conserve.chemin)">Comparer</Button>
+                    <Button v-if="!ligne.conserve" variant="secondary" size="sm" @click="garderCelleCi(ligne, resultat.groupes[groupe.numero - 1].reference.chemin)">Garder celle-ci</Button>
+                  </div>
+                </motion.article>
+              </CardContent>
+            </Card>
+
+            <Card v-if="uniquesVisibles.length">
+              <CardHeader><CardTitle class="text-base">Vidéos uniques · {{ pluriel(uniquesVisibles.length, "vidéo") }}</CardTitle></CardHeader>
+              <CardContent class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                <article v-for="video in uniquesVisibles" :key="video.chemin" class="rounded-xl border p-3 shadow-sm">
+                  <ApercuSurvol :miniature="video.miniature" :apercu="video.apercu" :meta-url="video.apercu_meta" :nom="video.nom" />
+                  <div class="mt-2"><BadgeCategorie :categorie="(resultat.a_verifier || []).some((item: any) => item.a?.chemin === video.chemin || item.b?.chemin === video.chemin) ? 'à vérifier' : 'unique'" /></div>
+                  <div class="mt-2"><CheminFichier :chemin="video.chemin" :dossier="video.dossier" :nom="video.nom" /></div>
+                </article>
+              </CardContent>
+            </Card>
+          </div>
+          <TableauVideos v-else ref="tableau" :lignes="lignesVisibles" @selection="selection = $event" @ranger="preparerRangement(selection)" />
+        </section>
+
+        <Card v-if="comparaison">
+          <CardHeader>
+            <CardTitle class="flex items-center gap-2 text-sky-800 dark:text-sky-200"><Clapperboard class="size-4" /> Comparaison côte à côte</CardTitle>
+          </CardHeader>
+          <CardContent class="grid gap-4 md:grid-cols-2">
+            <div class="flex flex-col gap-2">
+              <LecteurVideo :src="comparaison.gauche.video.flux" :titre="comparaison.gauche.video.nom" :poster="comparaison.gauche.video.miniature" />
+              <CheminFichier :chemin="comparaison.gauche.video.chemin" :dossier="comparaison.gauche.video.dossier" :nom="comparaison.gauche.video.nom" />
+              <dl class="grid grid-cols-[7rem_1fr] gap-y-1 text-sm">
+                <dt>Durée</dt><dd>{{ formaterDuree(comparaison.gauche.video.duree) }}</dd>
+                <dt>Définition</dt>
+                <dd :class="meilleure(comparaison.gauche.video.largeur * comparaison.gauche.video.hauteur, comparaison.droite.video.largeur * comparaison.droite.video.hauteur, 'gauche') ? 'font-medium text-emerald-700' : ''">
+                  {{ comparaison.gauche.video.largeur }}×{{ comparaison.gauche.video.hauteur }}
+                </dd>
+                <dt>Poids</dt>
+                <dd :class="meilleure(comparaison.droite.video.taille, comparaison.gauche.video.taille, 'gauche') ? 'font-medium text-emerald-700' : ''">
+                  {{ formaterTaille(comparaison.gauche.video.taille) }}
+                </dd>
+              </dl>
+              <Button variant="secondary" size="sm" class="self-start" @click="garderCelleCi(comparaison.gauche, comparaison.groupeRef)">Garder celle-ci</Button>
+            </div>
+            <div class="flex flex-col gap-2">
+              <LecteurVideo :src="comparaison.droite.video.flux" :titre="comparaison.droite.video.nom" :poster="comparaison.droite.video.miniature" />
+              <CheminFichier :chemin="comparaison.droite.video.chemin" :dossier="comparaison.droite.video.dossier" :nom="comparaison.droite.video.nom" />
+              <dl class="grid grid-cols-[7rem_1fr] gap-y-1 text-sm">
+                <dt>Durée</dt><dd>{{ formaterDuree(comparaison.droite.video.duree) }}</dd>
+                <dt>Définition</dt>
+                <dd :class="meilleure(comparaison.gauche.video.largeur * comparaison.gauche.video.hauteur, comparaison.droite.video.largeur * comparaison.droite.video.hauteur, 'droite') ? 'font-medium text-emerald-700' : ''">
+                  {{ comparaison.droite.video.largeur }}×{{ comparaison.droite.video.hauteur }}
+                </dd>
+                <dt>Poids</dt>
+                <dd :class="meilleure(comparaison.droite.video.taille, comparaison.gauche.video.taille, 'droite') ? 'font-medium text-emerald-700' : ''">
+                  {{ formaterTaille(comparaison.droite.video.taille) }}
+                </dd>
+              </dl>
+              <Button variant="secondary" size="sm" class="self-start" @click="garderCelleCi(comparaison.droite, comparaison.groupeRef)">Garder celle-ci</Button>
+            </div>
+          </CardContent>
+        </Card>
+      </main>
+
+      <Dialog v-model:open="dialogueOuvert">
+        <DialogContent class="max-h-[85vh] overflow-y-auto sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>Confirmer le rangement</DialogTitle>
+            <DialogDescription>
+              {{ apercuPlan ? pluriel(apercuPlan.nb, "fichier") : "" }} · {{ apercuPlan ? formaterTaille(apercuPlan.octets) : "" }}.
+              Rien n’est déplacé avant confirmation.
+            </DialogDescription>
+          </DialogHeader>
+          <ul v-if="apercuPlan" class="space-y-2">
+            <li v-for="garde in apercuPlan.conserves || []" :key="garde.chemin" class="rounded-lg border border-emerald-700 bg-emerald-50 px-3 py-2 text-sm text-emerald-950 dark:bg-emerald-950/40 dark:text-emerald-50">
+              Conservé : <span class="font-mono">{{ garde.chemin }}</span>
+            </li>
+            <li v-for="dep in apercuPlan.deplacements" :key="dep.source.chemin" class="rounded-lg border p-2 font-mono text-sm">
+              <div>{{ dep.source.chemin }}</div>
+              <div>
+                →
+                <span>{{ morceauxDestination(dep.destination.chemin).avant }}</span>
+                <mark class="rounded bg-amber-200 px-0.5 text-amber-950">{{ morceauxDestination(dep.destination.chemin).milieu }}</mark>
+                <span>{{ morceauxDestination(dep.destination.chemin).apres }}</span>
+              </div>
+            </li>
+          </ul>
+          <DialogFooter>
+            <Button variant="outline" @click="dialogueOuvert = false">Fermer</Button>
+            <Button variant="destructive" @click="confirmerRangement">Confirmer le rangement</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  </TooltipProvider>
 </template>
