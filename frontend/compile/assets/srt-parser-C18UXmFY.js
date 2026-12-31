@@ -1,0 +1,2 @@
+import{VTTCue as e,n,r}from"./prod-4Xw6NW6j.js";var t=/,/g,i=`-->`,a=class extends r{parse(r,t){if(r===``)this.c&&=(this.l.push(this.c),this.h.onCue?.(this.c),null),this.e=n.None;else if(this.e===n.Cue)this.c.text+=(this.c.text?`
+`:``)+r;else if(r.includes(i)){let i=this.q(r,t);i&&(this.c=new e(i[0],i[1],i[2].join(` `)),this.c.id=this.n,this.e=n.Cue)}this.n=r}q(e,n){return super.q(e.replace(t,`.`),n)}};function o(){return new a}export{o as default};
