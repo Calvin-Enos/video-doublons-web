@@ -38,33 +38,124 @@ jobs:
         working-directory: frontend
         run: npm ci && npm test && npm run build
 
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Copier le dépôt dans un chemin avec espaces
+        shell: powershell
+        run: |
+          $dest = "C:\video doublons web"
+          New-Item -ItemType Directory -Force -Path $dest | Out-Null
+          robocopy $env:GITHUB_WORKSPACE $dest /E /XD .git .venv node_modules /NFL /NDL /NJH /NJS /nc /ns /np
+          if ($LASTEXITCODE -ge 8) { exit $LASTEXITCODE }
+          exit 0
+
+      - name: Exécuter setup.bat sans Node et sans interaction
+        shell: powershell
+        working-directory: C:\video doublons web
+        env:
+          CI: "true"
+          VIDEO_DOUBLONS_SANS_PAUSE: "1"
+        run: |
+          $env:PATH = (($env:PATH -split ';') | Where-Object { $_ -and ($_ -notmatch 'nodejs|npm') }) -join ';'
+          $npm = Get-Command npm -ErrorAction SilentlyContinue
+          if ($npm) { throw "npm est encore visible : $($npm.Source)" }
+          cmd /c setup.bat
+          if ($LASTEXITCODE -ne 0) {
+            if (Test-Path setup.log) { Get-Content setup.log }
+            exit $LASTEXITCODE
+          }
+          if (-not (Test-Path "frontend\compile\index.html")) { throw "dashboard précompilé absent" }
+          if (Test-Path "frontend\dist\index.html") { throw "setup.bat a compilé le dashboard alors que Node devait être absent" }
+
+      - name: Lancer run.bat et vérifier le dashboard
+        shell: powershell
+        working-directory: C:\video doublons web
+        env:
+          CI: "true"
+          VIDEO_DOUBLONS_SANS_PAUSE: "1"
+        run: |
+          $env:VIDEO_DOUBLONS_HOTE = "127.0.0.1"
+          $env:VIDEO_DOUBLONS_PORT = "8000"
+          Start-Process -FilePath "cmd.exe" -ArgumentList "/c","run.bat" -WorkingDirectory (Get-Location) -WindowStyle Hidden
+          $ok = $false
+          for ($i = 0; $i -lt 45; $i++) {
+            try {
+              $sante = Invoke-WebRequest -UseBasicParsing "http://127.0.0.1:8000/api/sante"
+              $page = Invoke-WebRequest -UseBasicParsing "http://127.0.0.1:8000/"
+              if ($sante.StatusCode -eq 200 -and $sante.Content -match '"statut"\s*:\s*"ok"' -and $page.StatusCode -eq 200 -and $page.Content.Length -gt 0) {
+                $ok = $true
+                break
+              }
+            } catch {
+              Start-Sleep -Seconds 2
+            }
+          }
+          if (-not $ok) {
+            if (Test-Path setup.log) { Get-Content setup.log }
+            exit 1
+          }
+
   docker:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
-      - name: Construire l'image
-        run: docker build -t video-doublons-web .
-
-      - name: Vérifier ffmpeg, ffprobe et la taille
+      - name: Préparer un petit dossier vidéo
         run: |
-          docker run --rm --entrypoint ffmpeg video-doublons-web -version
-          docker run --rm --entrypoint ffprobe video-doublons-web -version
-          docker image ls video-doublons-web
+          sudo apt-get update && sudo apt-get install -y ffmpeg
+          mkdir -p videos/lot
+          ffmpeg -y -f lavfi -i testsrc=duration=1:size=320x240:rate=10 -f lavfi -i sine=frequency=880:duration=1 -shortest -c:v libx264 -pix_fmt yuv420p videos/lot/original.mp4
+          cp videos/lot/original.mp4 videos/lot/copie.mp4
 
-      - name: Démarrer le service et vérifier la santé
+      - name: Démarrer Compose, vérifier la santé, le dashboard et une analyse
         run: |
-          mkdir -p videos/_doublons
-          chmod -R a+rwX videos/_doublons
-          docker compose up -d
-          for i in $(seq 1 30); do
-            if curl -fsS http://127.0.0.1:8080/api/sante; then
-              curl -fsS -o /dev/null http://127.0.0.1:8080/
-              docker compose ps
-              exit 0
+          set -euo pipefail
+          montrer_logs() {
+            echo "----- docker compose logs -----"
+            docker compose logs || true
+            docker compose ps || true
+          }
+          trap montrer_logs ERR
+          docker compose up -d --build
+          id="$(docker compose ps -q doublons)"
+          healthy=0
+          for i in $(seq 1 60); do
+            etat="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{end}}' "$id" || true)"
+            if [ "$etat" = "healthy" ]; then
+              healthy=1
+              break
             fi
             sleep 2
           done
-          docker compose logs
-          exit 1
-
+          if [ "$healthy" != "1" ]; then
+            echo "Healthcheck non atteint"
+            exit 1
+          fi
+          curl -fsS http://127.0.0.1:8080/api/sante
+          echo
+          curl -fsS http://127.0.0.1:8080/ | grep -q .
+          docker compose exec -T doublons ffmpeg -version
+          docker compose exec -T doublons ffprobe -version
+          job="$(curl -fsS -X POST http://127.0.0.1:8080/api/analyses -H 'Content-Type: application/json' -d '{"dossier":"/videos/lot"}')"
+          job_id="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["id"])' "$job")"
+          statut=""
+          for i in $(seq 1 60); do
+            statut="$(curl -fsS "http://127.0.0.1:8080/api/jobs/${job_id}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["statut"])')"
+            if [ "$statut" = "termine" ] || [ "$statut" = "erreur" ] || [ "$statut" = "annule" ]; then
+              break
+            fi
+            sleep 2
+          done
+          if [ "$statut" != "termine" ]; then
+            echo "Analyse non terminée : $statut"
+            exit 1
+          fi
+          curl -fsS "http://127.0.0.1:8080/api/jobs/${job_id}/resultat" | python3 -c 'import json,sys; data=json.load(sys.stdin); assert data["stats"]["nb_videos"] >= 2, data["stats"]; assert data["stats"]["nb_groupes"] >= 1, data["stats"]'
+          docker compose ps

@@ -4,6 +4,8 @@
 **/.pytest_cache
 frontend/node_modules
 frontend/dist
+frontend/compile
 docs
+setup.log
 *.pyc
 .video-doublons-src
