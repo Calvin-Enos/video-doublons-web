@@ -34,5 +34,14 @@ describe("groupes", () => {
     expect(vue.groupes[0].lignes[0].categorie).toBe("conservé");
     expect(vue.uniques.map((v) => v.nom)).toEqual(["unique.mp4"]);
     expect(espaceRecuperable(vue.groupes)).toBe(100);
+    const seulementGroupe = construireGroupes({
+      type: "analyse",
+      videos: [original, copie],
+      groupes: [{ reference: original, membres: [original, copie], copies: [{ video: copie, reference: original, categorie: "copie exacte", a_ranger: true }] }],
+      doublons: [],
+      extraits: [],
+      a_ranger: [],
+    }, {});
+    expect(seulementGroupe.groupes[0].recuperable).toBe(100);
   });
 });

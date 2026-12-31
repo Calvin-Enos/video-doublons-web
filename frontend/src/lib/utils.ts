@@ -1,10 +1,18 @@
 export { cn } from "cn";
 
+const FORMAT_ENTIER = new Intl.NumberFormat("fr-FR");
+const FORMAT_DECIMAL_1 = new Intl.NumberFormat("fr-FR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const FORMAT_DECIMAL_2 = new Intl.NumberFormat("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+export function formaterNombre(n: number): string {
+  return FORMAT_ENTIER.format(n);
+}
+
 export function formaterTaille(octets: number): string {
-  if (octets < 1024) return `${octets} o`;
-  if (octets < 1024 ** 2) return `${(octets / 1024).toFixed(0)} Ko`;
-  if (octets < 1024 ** 3) return `${(octets / 1024 ** 2).toFixed(1)} Mo`;
-  return `${(octets / 1024 ** 3).toFixed(2)} Go`;
+  if (octets < 1024) return `${FORMAT_ENTIER.format(octets)} o`;
+  if (octets < 1024 ** 2) return `${FORMAT_ENTIER.format(Math.round(octets / 1024))} Ko`;
+  if (octets < 1024 ** 3) return `${FORMAT_DECIMAL_1.format(octets / 1024 ** 2)} Mo`;
+  return `${FORMAT_DECIMAL_2.format(octets / 1024 ** 3)} Go`;
 }
 
 export function formaterDuree(secondes: number): string {
@@ -25,7 +33,7 @@ export function tronquerMilieu(texte: string, max = 42): string {
 
 export function pluriel(n: number, singulier: string, plurielMot?: string): string {
   const mot = n === 1 ? singulier : (plurielMot || `${singulier}s`);
-  return `${n} ${mot}`;
+  return `${FORMAT_ENTIER.format(n)} ${mot}`;
 }
 
 export type CouleurBadge = "vert" | "jaune" | "orange" | "rouge" | "bleu";
@@ -36,4 +44,12 @@ export function couleurCategorie(categorie: string, _aRanger = false): CouleurBa
   if (categorie === "extrait" || categorie === "doublon") return "orange";
   if (categorie === "conservé" || categorie === "unique") return "vert";
   return "bleu";
+}
+
+export function couleurSegment(categorie: string): string {
+  if (categorie === "copie exacte") return "var(--badge-exacte)";
+  if (categorie === "peut-être coupée" || categorie === "à vérifier") return "var(--badge-coupe)";
+  if (categorie === "extrait" || categorie === "doublon") return "var(--badge-doublon)";
+  if (categorie === "conservé" || categorie === "unique") return "var(--badge-conserve)";
+  return "var(--ink)";
 }

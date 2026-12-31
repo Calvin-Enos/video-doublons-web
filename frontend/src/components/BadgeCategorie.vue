@@ -6,7 +6,7 @@ const props = defineProps<{ categorie: string; aRanger?: boolean }>();
 const classes: Record<string, string> = {
   vert: "border-[var(--ink)] bg-[var(--badge-conserve)] text-[var(--badge-conserve-texte)]",
   jaune: "border-[var(--ink)] bg-[var(--badge-coupe)] text-[var(--badge-coupe-texte)]",
-  orange: "border-[var(--badge-doublon-bordure)] bg-[var(--badge-doublon)] text-[var(--badge-doublon-texte)]",
+  orange: "badge-doublon border-[var(--badge-doublon-bordure)]",
   rouge: "border-[var(--ink)] bg-[var(--badge-exacte)] text-[var(--badge-exacte-texte)]",
   bleu: "border-[var(--ink)] bg-[var(--ivory)] text-[var(--ink)]",
 };

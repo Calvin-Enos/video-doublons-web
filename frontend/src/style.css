@@ -18,9 +18,9 @@
   --muet: #6f675c;
   --trait: #e4dccf;
   --accent: oklch(0.97 0 0);
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
+  --background: #f7f1e6;
+  --foreground: #1e1a17;
+  --card: #f7f1e6;
   --card-foreground: oklch(0.145 0 0);
   --popover: oklch(1 0 0);
   --popover-foreground: oklch(0.145 0 0);
@@ -123,6 +123,14 @@ html, body, #app {
   font-size: var(--texte-14);
 }
 
+.badge-doublon {
+  background-color: #c2410c;
+  color: #f7f1e6;
+  opacity: 1;
+  mix-blend-mode: normal;
+  filter: none;
+}
+
 body {
   margin: 0;
   font-family: "Segoe UI", system-ui, sans-serif;
@@ -176,7 +184,12 @@ body {
     @apply border-border outline-ring/50;
   }
   body {
-    @apply bg-background text-foreground;
-    @apply font-sans;
+    background: var(--ivory);
+    color: var(--ink);
+    font-family: "Segoe UI", system-ui, sans-serif;
+  }
+  .dark body {
+    background: var(--ink);
+    color: var(--ivory);
   }
 }

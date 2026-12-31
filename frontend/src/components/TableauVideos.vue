@@ -14,6 +14,7 @@ import { ArrowUpDown, Columns3 } from "lucide-vue-next";
 import BadgeCategorie from "./BadgeCategorie.vue";
 import CheminFichier from "./CheminFichier.vue";
 import { Button } from "@/components/ui/button";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   DropdownMenu,
@@ -21,7 +22,7 @@ import {
   DropdownMenuContent,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { formaterDuree, formaterTaille, pluriel } from "@/lib/utils";
+import { formaterDuree, formaterNombre, formaterTaille, pluriel } from "@/lib/utils";
 import type { LigneGroupe } from "@/lib/groupes";
 
 const props = defineProps<{ lignes: LigneGroupe[] }>();
@@ -30,6 +31,7 @@ const emit = defineEmits<{ selection: [chemins: string[]]; ranger: [] }>();
 const tri = ref<SortingState>([]);
 const visibles = ref<VisibilityState>({});
 const selection = ref<Record<string, boolean>>({});
+const taillePage = ref(50);
 
 const libelles: Record<string, string> = {
   miniature: "Aperçu",
@@ -121,6 +123,7 @@ const table = useVueTable({
   getCoreRowModel: getCoreRowModel(),
   getSortedRowModel: getSortedRowModel(),
   getPaginationRowModel: getPaginationRowModel(),
+  initialState: { pagination: { pageSize: 50 } },
 });
 
 const colonnesMasquables = computed(() => table.getAllLeafColumns().filter((c) => c.getCanHide()));
@@ -205,7 +208,15 @@ defineExpose({ exporterCsv });
       </table>
     </div>
     <div class="flex items-center justify-between text-sm">
-      <span>{{ debutPage }}–{{ finPage }} sur {{ props.lignes.length }}</span>
+      <span>{{ formaterNombre(debutPage) }}–{{ formaterNombre(finPage) }} sur {{ formaterNombre(props.lignes.length) }}</span>
+      <Select :model-value="String(taillePage)" @update:model-value="(v) => { taillePage = Number(v); table.setPageSize(Number(v)); }">
+        <SelectTrigger class="w-28" aria-label="Taille de page"><SelectValue /></SelectTrigger>
+        <SelectContent>
+          <SelectItem value="25">25</SelectItem>
+          <SelectItem value="50">50</SelectItem>
+          <SelectItem value="100">100</SelectItem>
+        </SelectContent>
+      </Select>
       <div class="flex gap-2">
         <Button variant="outline" size="sm" :disabled="!table.getCanPreviousPage()" @click="table.previousPage()">Précédent</Button>
         <Button variant="outline" size="sm" :disabled="!table.getCanNextPage()" @click="table.nextPage()">Suivant</Button>

@@ -9,7 +9,7 @@ import CheminFichier from "@/components/CheminFichier.vue";
 import BadgeCategorie from "@/components/BadgeCategorie.vue";
 import ApercuSurvol from "@/components/ApercuSurvol.vue";
 import LecteurVideo from "@/components/LecteurVideo.vue";
-import GraphiqueCategories from "@/components/GraphiqueCategories.vue";
+import BarreCategories from "@/components/BarreCategories.vue";
 import TableauVideos from "@/components/TableauVideos.vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -26,7 +26,7 @@ import {
 } from "@/components/ui/dialog";
 import { api, type Video } from "@/lib/api";
 import { construireGroupes, type LigneGroupe } from "@/lib/groupes";
-import { formaterDuree, formaterTaille, pluriel } from "@/lib/utils";
+import { formaterDuree, formaterNombre, formaterTaille, pluriel, tronquerMilieu } from "@/lib/utils";
 import { lancerVisite, visiteDejaVue } from "@/lib/visite";
 import { actionDepuisTouche } from "@/lib/raccourcis";
 
@@ -41,6 +41,7 @@ const dossierB = ref("");
 const internes = ref(false);
 const filtreStatut = ref("tous");
 const groupeActif = ref(1);
+const triGroupes = ref("espace");
 const aideOuverte = ref(false);
 const jobId = ref("");
 const statut = ref("");
@@ -78,8 +79,7 @@ const lignesVisibles = computed(() => {
     });
   }
   return lignes.filter((ligne) => {
-    if (filtreCategorie.value === "uniques" && ligne.categorie !== "unique") return false;
-    if (filtreCategorie.value !== "toutes" && filtreCategorie.value !== "uniques" && ligne.categorie !== filtreCategorie.value) return false;
+    if (filtreCategorie.value !== "toutes" && ligne.categorie !== filtreCategorie.value) return false;
     if (filtreDossier.value !== "tous" && ligne.video.dossier !== filtreDossier.value) return false;
     if (q && !ligne.video.chemin.toLowerCase().includes(q)) return false;
     return true;
@@ -95,13 +95,71 @@ const groupesVisibles = computed(() => {
 });
 
 const uniquesVisibles = computed(() =>
-  lignesVisibles.value.filter((l) => l.categorie === "unique").map((l) => l.video),
+  lignesVisibles.value.filter((l) => l.categorie === "unique" || l.categorie === "à vérifier").map((l) => l.video),
 );
 
 const nbARanger = computed(() =>
   vueGroupes.value.groupes.reduce((n, g) => n + g.lignes.filter((l) => l.aRanger).length, 0)
   || (resultat.value?.a_ranger || []).length,
 );
+
+const comptesCategories = computed(() => {
+  const comptes: Record<string, number> = {};
+  for (const groupe of vueGroupes.value.groupes) {
+    for (const ligne of groupe.lignes) {
+      comptes[ligne.categorie] = (comptes[ligne.categorie] || 0) + 1;
+    }
+  }
+  for (const video of vueGroupes.value.uniques) {
+    const cat = (resultat.value?.a_verifier || []).some((item: any) => item.a?.chemin === video.chemin || item.b?.chemin === video.chemin) ? "à vérifier" : "unique";
+    comptes[cat] = (comptes[cat] || 0) + 1;
+  }
+  return comptes;
+});
+
+const groupesTraites = computed(() => resultat.value?.groupes_traites || 0);
+const groupesTotal = computed(() => resultat.value?.groupes_total || resultat.value?.stats?.nb_groupes || 0);
+const pourcentTraites = computed(() => groupesTotal.value ? (100 * groupesTraites.value) / groupesTotal.value : 0);
+
+function statutGroupe(numero: number) {
+  return resultat.value?.groupes?.[numero - 1]?.statut || "À traiter";
+}
+
+function filtrerCategorie(categorie: string) {
+  filtreCategorie.value = categorie;
+}
+
+const groupesTries = computed(() => {
+  const liste = [...groupesVisibles.value];
+  if (triGroupes.value === "copies") liste.sort((a, b) => b.lignes.length - a.lignes.length);
+  else if (triGroupes.value === "categorie") liste.sort((a, b) => (a.lignes[1]?.categorie || "").localeCompare(b.lignes[1]?.categorie || ""));
+  else liste.sort((a, b) => b.recuperable - a.recuperable);
+  return liste;
+});
+
+function racineCommune(groupe: { lignes: { video: { chemin: string } }[] }) {
+  const chemins = groupe.lignes.map((l) => l.video.chemin);
+  if (!chemins.length) return "";
+  let prefixe = chemins[0];
+  for (const chemin of chemins) {
+    while (prefixe && !chemin.startsWith(prefixe)) prefixe = prefixe.slice(0, -1);
+  }
+  return tronquerMilieu(prefixe.replace(/[\\/][^\\/]*$/, "") || prefixe, 64);
+}
+
+function meilleurePixels(groupe: { lignes: { video: { largeur: number; hauteur: number } }[] }) {
+  return Math.max(...groupe.lignes.map((l) => l.video.largeur * l.video.hauteur));
+}
+
+function scoreDe(ligne: { video: { chemin: string } }) {
+  const copie = (resultat.value?.groupes || []).flatMap((g: any) => g.copies || []).find((c: any) => c.video.chemin === ligne.video.chemin);
+  return copie?.score ?? "—";
+}
+
+function raisonDe(ligne: { video: { chemin: string } }) {
+  const copie = (resultat.value?.groupes || []).flatMap((g: any) => g.copies || []).find((c: any) => c.video.chemin === ligne.video.chemin);
+  return copie?.raison || "son, images clés, durée";
+}
 
 const dossiers = computed(() => {
   const videos: Video[] = resultat.value?.type === "analyse"
@@ -195,6 +253,21 @@ async function annuler() {
 }
 
 async function preparerRangement(chemins?: string[]) {
+  if (jobId.value === "demo" && resultat.value) {
+    const copies = (resultat.value.groupes || []).flatMap((g: any) => g.copies || []);
+    apercuPlan.value = {
+      nb: copies.length,
+      octets: copies.reduce((s: number, c: any) => s + c.video.taille, 0),
+      conflits: [{ source: copies[0].video, destination_prevue: { chemin: copies[0].video.chemin.replace("copie", "_doublons\\copie") }, destination: { chemin: copies[0].video.chemin.replace("copie", "_doublons\\copie (2)") } }],
+      conserves: (resultat.value.groupes || []).map((g: any) => g.reference),
+      deplacements: copies.slice(0, 12).map((c: any) => ({
+        source: c.video,
+        destination: { chemin: c.video.chemin.replace("\\Copies", "\\_doublons\\Copies") },
+      })),
+    };
+    dialogueOuvert.value = true;
+    return;
+  }
   if (!jobId.value) return;
   try {
     apercuPlan.value = await api.apercu(jobId.value, chemins, listeConserves.value);
@@ -289,7 +362,7 @@ function surTouche(ev: KeyboardEvent) {
 
 <template>
   <TooltipProvider>
-    <div class="min-h-screen overflow-x-hidden bg-background text-foreground">
+    <div class="min-h-screen overflow-x-hidden bg-[var(--ivory)] text-[var(--ink)] dark:bg-[var(--ink)] dark:text-[var(--ivory)]">
       <Toaster position="bottom-right" :theme="sombre ? 'dark' : 'light'" rich-colors close-button />
       <header class="border-b bg-card">
         <div class="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-4">
@@ -309,6 +382,7 @@ function surTouche(ev: KeyboardEvent) {
         <motion.div :initial="{ opacity: 0, y: 8 }" :animate="{ opacity: 1, y: 0 }">
           <Card>
             <CardHeader>
+              <p class="sur-titre">01 / Lancer une analyse</p>
               <CardTitle class="text-[var(--ink)] dark:text-[var(--ivory)]">Lancer une analyse</CardTitle>
             </CardHeader>
             <CardContent class="space-y-3">
@@ -357,43 +431,40 @@ function surTouche(ev: KeyboardEvent) {
           </CardContent>
         </Card>
 
-        <section v-if="resultat" class="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <Card>
-            <CardHeader class="flex flex-row items-center justify-between py-3">
-              <CardTitle class="text-sm text-[var(--ink)] dark:text-[var(--ivory)]">Vidéos analysées</CardTitle>
-              <Film class="size-4 text-[var(--ink)]" />
-            </CardHeader>
-            <CardContent class="pb-4"><p class="text-2xl font-semibold">{{ resultat.stats.nb_videos }}</p></CardContent>
-          </Card>
-          <Card class="border border-[var(--ink)] bg-[var(--apricot)] shadow-none">
-            <CardHeader class="flex flex-row items-center justify-between py-3">
-              <CardTitle class="text-sm text-[var(--ink)]">Groupes</CardTitle>
-              <Layers class="size-4 text-[var(--ink)]" />
-            </CardHeader>
-            <CardContent class="pb-4"><p class="text-2xl font-semibold">{{ resultat.stats.nb_groupes }}</p></CardContent>
-          </Card>
-          <Card class="border border-[var(--ink)] bg-[var(--amber)] shadow-none">
-            <CardHeader class="flex flex-row items-center justify-between py-3">
-              <CardTitle class="text-sm text-[var(--ink)]">Espace récupérable</CardTitle>
-              <HardDrive class="size-4 text-[var(--ink)]" />
-            </CardHeader>
-            <CardContent class="pb-4"><p class="text-2xl font-semibold">{{ formaterTaille(resultat.stats.espace_recuperable) }}</p></CardContent>
-          </Card>
+        <section v-if="resultat" class="w-full space-y-2">
+          <div class="grid w-full grid-cols-1 gap-2 sm:grid-cols-3">
+            <Card class="gap-1 border border-[var(--ink)] bg-[var(--ivory)] py-2 shadow-none" size="sm">
+              <CardHeader class="flex flex-row items-center justify-between px-3 py-0">
+                <CardTitle class="text-sm text-[var(--ink)] dark:text-[var(--ivory)]">Vidéos analysées</CardTitle>
+                <Film class="size-4 text-[var(--ink)]" />
+              </CardHeader>
+              <CardContent class="px-3 pb-1 pt-0"><p class="text-xl font-semibold leading-none">{{ formaterNombre(resultat.stats.nb_videos) }}</p></CardContent>
+            </Card>
+            <Card class="gap-1 border border-[var(--ink)] bg-[var(--apricot)] py-2 shadow-none" size="sm">
+              <CardHeader class="flex flex-row items-center justify-between px-3 py-0">
+                <CardTitle class="text-sm text-[var(--ink)]">Groupes</CardTitle>
+                <Layers class="size-4 text-[var(--ink)]" />
+              </CardHeader>
+              <CardContent class="px-3 pb-1 pt-0"><p class="text-xl font-semibold leading-none text-[var(--ink)]">{{ formaterNombre(resultat.stats.nb_groupes) }}</p></CardContent>
+            </Card>
+            <Card class="gap-1 border border-[var(--ink)] bg-[var(--amber)] py-2 shadow-none" size="sm">
+              <CardHeader class="flex flex-row items-center justify-between px-3 py-0">
+                <CardTitle class="text-sm text-[var(--ink)]">Espace récupérable</CardTitle>
+                <HardDrive class="size-4 text-[var(--ink)]" />
+              </CardHeader>
+              <CardContent class="px-3 pb-1 pt-0"><p class="text-xl font-semibold leading-none text-[var(--ink)]">{{ formaterTaille(resultat.stats.espace_recuperable) }}</p></CardContent>
+            </Card>
+          </div>
+          <div class="space-y-1">
+            <p class="text-sm">{{ formaterNombre(groupesTraites) }} / {{ formaterNombre(groupesTotal) }} groupes traités</p>
+            <div class="h-2 w-full border border-[var(--ink)] bg-[var(--ivory)]" role="progressbar" :aria-valuenow="groupesTraites" :aria-valuemax="groupesTotal" aria-label="Groupes traités">
+              <div class="h-full bg-[var(--ink)]" :style="{ width: pourcentTraites + '%' }" />
+            </div>
+          </div>
+          <BarreCategories :comptes="comptesCategories" :actif="filtreCategorie" @filtre="filtrerCategorie" />
         </section>
-        <Card v-if="resultat">
-            <CardHeader class="py-3"><CardTitle class="text-sm text-[var(--ink)] dark:text-[var(--ivory)]">{{ resultat.groupes_traites || 0 }} / {{ resultat.groupes_total || resultat.stats.nb_groupes }} groupes traités</CardTitle></CardHeader>
-          <CardContent><GraphiqueCategories :donnees="resultat.stats.par_categorie" :sombre="sombre" /></CardContent>
-        </Card>
 
         <section v-if="resultat" class="space-y-4">
-          <div class="flex flex-wrap items-center gap-2 text-xs">
-            <span class="text-muted-foreground">Légende</span>
-            <BadgeCategorie categorie="conservé" />
-            <BadgeCategorie categorie="unique" />
-            <BadgeCategorie categorie="peut-être coupée" />
-            <BadgeCategorie categorie="doublon" :a-ranger="true" />
-            <BadgeCategorie categorie="copie exacte" />
-          </div>
 
           <div class="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
             <div class="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:items-center">
@@ -406,19 +477,6 @@ function surTouche(ev: KeyboardEvent) {
                 <SelectContent>
                   <SelectItem value="tous">Tous les dossiers</SelectItem>
                   <SelectItem v-for="d in dossiers" :key="d" :value="d">{{ d }}</SelectItem>
-                </SelectContent>
-              </Select>
-              <Select v-model="filtreCategorie">
-                <SelectTrigger class="w-full sm:w-48" aria-label="Filtrer par catégorie"><SelectValue placeholder="Toutes catégories" /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="toutes">Toutes catégories</SelectItem>
-                  <SelectItem value="uniques">Uniques</SelectItem>
-                  <SelectItem value="conservé">conservé</SelectItem>
-                  <SelectItem value="copie exacte">copie exacte</SelectItem>
-                  <SelectItem value="doublon">doublon</SelectItem>
-                  <SelectItem value="peut-être coupée">peut-être coupée</SelectItem>
-                  <SelectItem value="extrait">extrait</SelectItem>
-                  <SelectItem value="à vérifier">à vérifier</SelectItem>
                 </SelectContent>
               </Select>
               <Select v-model="filtreStatut">
@@ -436,7 +494,7 @@ function surTouche(ev: KeyboardEvent) {
               </ToggleGroup>
             </div>
             <div class="flex flex-wrap gap-2">
-              <Button data-visite="ranger" @click="preparerRangement()">Ranger les doublons ({{ nbARanger }})</Button>
+              <Button data-visite="ranger" @click="preparerRangement()">Ranger les doublons ({{ formaterNombre(nbARanger) }})</Button>
               <Button variant="outline" @click="exporterRapport">Exporter en CSV</Button>
               <Button v-if="rangementFait" variant="destructive" @click="annulerRangement">Annuler le rangement</Button>
             </div>
@@ -445,8 +503,16 @@ function surTouche(ev: KeyboardEvent) {
           <div v-if="vue === 'galerie'" class="grid gap-4 lg:grid-cols-[280px_1fr]">
             <aside data-visite="groupes" class="max-h-[70vh] overflow-auto border border-[var(--ink)] bg-[var(--ivory)] p-2 dark:bg-[var(--ink)]">
               <p class="sur-titre mb-2">02 / Groupes</p>
+              <Select v-model="triGroupes">
+                <SelectTrigger class="mb-2 w-full" aria-label="Trier les groupes"><SelectValue placeholder="Trier" /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="espace">Espace récupérable</SelectItem>
+                  <SelectItem value="copies">Nombre de copies</SelectItem>
+                  <SelectItem value="categorie">Catégorie</SelectItem>
+                </SelectContent>
+              </Select>
               <button
-                v-for="groupe in groupesVisibles"
+                v-for="groupe in groupesTries.slice(0, 40)"
                 :key="groupe.conserve.chemin"
                 type="button"
                 class="mb-1 block w-full border border-[var(--ink)] px-2 py-2 text-left text-sm"
@@ -457,44 +523,57 @@ function surTouche(ev: KeyboardEvent) {
               </button>
             </aside>
             <div class="space-y-4">
-            <Card v-for="groupe in groupesVisibles.filter((g) => g.numero === groupeActif || !groupeActif)" :key="groupe.conserve.chemin" class="border border-[var(--ink)] shadow-none">
+            <Card v-for="groupe in groupesVisibles.filter((g) => g.numero === groupeActif)" :key="groupe.conserve.chemin" class="border border-[var(--ink)] bg-[var(--ivory)] shadow-none">
               <CardHeader>
+                <p class="sur-titre">04 / Détail</p>
                 <CardTitle class="text-base">
-                  Groupe {{ groupe.numero }} · {{ pluriel(groupe.lignes.length, "vidéo") }} · {{ formaterTaille(groupe.recuperable) }} récupérables
-                  · {{ resultat.groupes?.[groupe.numero - 1]?.statut || "À traiter" }}
+                  Groupe {{ formaterNombre(groupe.numero) }} · {{ pluriel(groupe.lignes.length, "vidéo") }} · {{ formaterTaille(groupe.recuperable) }} récupérables
                 </CardTitle>
-                <Button data-visite="ignorer" variant="outline" size="sm" @click="ignorerGroupe(groupe)">Ignorer ce groupe</Button>
+                <p class="chemin-mono text-sm">{{ racineCommune(groupe) }}</p>
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="inline-flex rounded-[var(--rayon-pilule)] border border-[var(--ink)] px-2 py-0.5 font-mono text-[12px] uppercase">{{ statutGroupe(groupe.numero) }}</span>
+                  <Button size="sm" @click="preparerRangement()">Ranger</Button>
+                  <Button data-visite="ignorer" variant="outline" size="sm" @click="ignorerGroupe(groupe)">Ignorer ce groupe</Button>
+                  <label class="flex items-center gap-2 text-sm"><Checkbox :model-value="true" /> Tout sauf l’original</label>
+                </div>
               </CardHeader>
-              <CardContent class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                <motion.article
+              <CardContent class="space-y-2">
+                <article
                   v-for="ligne in groupe.lignes"
                   :key="ligne.video.chemin"
-                  class="rounded-xl border p-3 shadow-sm"
+                  class="grid gap-2 border border-[var(--ink)] p-2 md:grid-cols-[auto_1fr_auto]"
                   :data-visite="ligne.conserve ? 'original' : undefined"
-                  :class="ligne.conserve ? 'border-emerald-700' : ''"
-                  :while-hover="{ y: -3 }"
+                  :class="ligne.conserve ? 'bg-emerald-50' : ''"
                 >
-                  <ApercuSurvol :miniature="ligne.video.miniature" :apercu="ligne.video.apercu" :meta-url="ligne.video.apercu_meta" :nom="ligne.video.nom" />
-                  <div class="mt-2 flex items-center justify-between gap-2">
+                  <label class="flex items-center gap-2">
+                    <input type="radio" :name="'original-' + groupe.numero" :checked="ligne.conserve" @change="garderCelleCi(ligne, resultat.groupes[groupe.numero - 1].reference.chemin)" />
                     <BadgeCategorie :categorie="ligne.categorie" :a-ranger="ligne.aRanger" />
-                    <span class="text-xs text-muted-foreground">{{ formaterDuree(ligne.video.duree) }} · {{ formaterTaille(ligne.video.taille) }}</span>
-                  </div>
-                  <div class="mt-2">
+                  </label>
+                  <div>
                     <CheminFichier :chemin="ligne.video.chemin" :dossier="ligne.video.dossier" :nom="ligne.video.nom" />
+                    <p class="text-sm">
+                      <span :class="ligne.video.largeur * ligne.video.hauteur === meilleurePixels(groupe) ? 'font-medium text-emerald-800' : ''">{{ ligne.video.largeur }}×{{ ligne.video.hauteur }}</span>
+                      · {{ ligne.video.codec || "codec inconnu" }}
+                      · {{ formaterTaille(ligne.video.taille) }}
+                      · {{ ligne.video.date || "" }}
+                    </p>
+                    <p v-if="!ligne.conserve" class="text-sm">Score {{ scoreDe(ligne) }} · {{ raisonDe(ligne) }}</p>
+                    <div class="mt-1 flex gap-1">
+                      <img v-for="n in 3" :key="n" :src="ligne.video.miniature" alt="" loading="lazy" class="h-10 w-16 object-cover" />
+                    </div>
                   </div>
-                  <div class="mt-2 flex flex-wrap gap-2">
+                  <div class="flex flex-col gap-1">
                     <Button variant="outline" size="sm" @click="ouvrirComparaison(ligne, groupe.conserve.chemin)">Comparer</Button>
-                    <Button v-if="!ligne.conserve" variant="secondary" size="sm" @click="garderCelleCi(ligne, resultat.groupes[groupe.numero - 1].reference.chemin)">Garder celle-ci</Button>
                     <Button v-if="!ligne.conserve" variant="ghost" size="sm" @click="retirerDuGroupe(groupe, ligne.video.chemin)">Retirer du groupe</Button>
                   </div>
-                </motion.article>
+                </article>
               </CardContent>
             </Card>
 
             <Card v-if="uniquesVisibles.length">
               <CardHeader><CardTitle class="text-base">Vidéos uniques · {{ pluriel(uniquesVisibles.length, "vidéo") }}</CardTitle></CardHeader>
               <CardContent class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                <article v-for="video in uniquesVisibles" :key="video.chemin" class="rounded-xl border p-3 shadow-sm">
+                <article v-for="video in uniquesVisibles.slice(0, 12)" :key="video.chemin" class="rounded-xl border p-3 shadow-sm">
                   <ApercuSurvol :miniature="video.miniature" :apercu="video.apercu" :meta-url="video.apercu_meta" :nom="video.nom" />
                   <div class="mt-2"><BadgeCategorie :categorie="(resultat.a_verifier || []).some((item: any) => item.a?.chemin === video.chemin || item.b?.chemin === video.chemin) ? 'à vérifier' : 'unique'" /></div>
                   <div class="mt-2"><CheminFichier :chemin="video.chemin" :dossier="video.dossier" :nom="video.nom" /></div>
@@ -549,6 +628,9 @@ function surTouche(ev: KeyboardEvent) {
 
       <Dialog v-model:open="dialogueOuvert">
         <DialogContent class="max-h-[85vh] overflow-y-auto sm:max-w-2xl">
+          <div class="bg-[var(--ink)] px-3 py-2 text-sm text-[var(--ivory)]">
+            {{ formaterNombre(resultat?.groupes?.length || 0) }} groupes · {{ apercuPlan ? pluriel(apercuPlan.nb, "fichier") : "" }} · {{ apercuPlan ? formaterTaille(apercuPlan.octets) : "" }}
+          </div>
           <DialogHeader>
             <DialogTitle>Confirmer le rangement</DialogTitle>
             <DialogDescription>
