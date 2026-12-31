@@ -98,7 +98,7 @@ Le rangement crée lui-même `_doublons` à la racine analysée. Il n’est pas 
 Prérequis :
 
 - Windows 10 ou 11
-- Python 3.10, 3.11 ou 3.12, installé depuis python.org ou le Microsoft Store
+- Python 3.10 à 3.14, installé depuis python.org ou le Microsoft Store. `setup.bat` essaie `py -3.12`, puis `py -3.11`, `py -3.13`, `py -3.10`, puis `python`.
 - ffmpeg et ffprobe dans le `PATH`, pour analyser
 - Node.js n’est pas obligatoire : le dashboard précompilé est dans `frontend/compile`
 
@@ -108,7 +108,7 @@ Prérequis :
 setup.bat
 ```
 
-Le script cherche `py -3`, puis `python`. Il écrit `setup.log`. En cas d’échec, la fenêtre reste ouverte.
+Le script essaie `py -3.12`, `py -3.11`, `py -3.13`, `py -3.10`, puis `python`, et garde la première version entre 3.10 et 3.14. Il écrit `setup.log`. En cas d’échec, il affiche le lien de Python 3.12 et la fenêtre reste ouverte. `run.bat` réutilise le `.venv` créé.
 
 2. Lancer le service :
 
@@ -175,7 +175,7 @@ Dans Docker, `VIDEO_DOUBLONS_RACINES` vaut `/videos`. L’API refuse tout chemin
 
 ## Dépannage
 
-**`setup.bat` dit que Python est introuvable.** Installer Python 3.10 ou plus et cocher « Add python.exe to PATH ». Vérifier ensuite `py -3 --version` ou `python --version`. Le détail est dans `setup.log`.
+**`setup.bat` dit qu’aucune version compatible n’est trouvée.** Installer Python 3.12 depuis https://www.python.org/downloads/release/python-31210/ et cocher « Add python.exe to PATH ». Les versions 3.10 à 3.14 sont acceptées. Le détail est dans `setup.log`.
 
 **`setup.bat` s’arrêtait dès que Node.js manquait.** Node n’est plus obligatoire. Si `frontend/compile` est présent, l’installation continue.
 

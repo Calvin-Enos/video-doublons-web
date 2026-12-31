@@ -5,6 +5,8 @@ cd /d "%~dp0"
 set "RACINE=%~dp0"
 
 if not exist "%RACINE%.venv\Scripts\python.exe" goto setup
+"%RACINE%.venv\Scripts\python.exe" -c "import sys; raise SystemExit(0 if (3, 10) <= sys.version_info[:2] <= (3, 14) else 1)" >nul 2>&1
+if errorlevel 1 goto setup
 if exist "%RACINE%frontend\dist\index.html" goto run
 if exist "%RACINE%frontend\compile\index.html" goto run
 goto setup
@@ -17,6 +19,12 @@ if errorlevel 1 exit /b 1
 set "PY=%RACINE%.venv\Scripts\python.exe"
 if not exist "%PY%" (
   echo Environnement Python introuvable. Relancez setup.bat.
+  echo Installez Python 3.12 : https://www.python.org/downloads/release/python-31210/
+  goto echec
+)
+"%PY%" -c "import sys; raise SystemExit(0 if (3, 10) <= sys.version_info[:2] <= (3, 14) else 1)" >nul 2>&1
+if errorlevel 1 (
+  echo Le .venv n'utilise pas Python 3.10 a 3.14. Relancez setup.bat.
   goto echec
 )
 if not defined VIDEO_DOUBLONS_RACINES set "VIDEO_DOUBLONS_RACINES=%RACINE%videos"

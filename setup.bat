@@ -13,9 +13,9 @@ call :trouver_python
 if errorlevel 1 goto echec
 
 if not exist "%RACINE%.venv\Scripts\python.exe" goto creer_venv
-"%RACINE%.venv\Scripts\python.exe" -c "import sys; raise SystemExit(0 if (3, 10) <= sys.version_info[:2] <= (3, 12) else 1)" >> "%LOG%" 2>&1
+"%RACINE%.venv\Scripts\python.exe" -c "import sys; raise SystemExit(0 if (3, 10) <= sys.version_info[:2] <= (3, 14) else 1)" >> "%LOG%" 2>&1
 if not errorlevel 1 goto venv_ok
-call :dire "Environnement Python hors 3.10-3.12, recreation de .venv"
+call :dire "Environnement Python hors 3.10-3.14, recreation de .venv"
 rmdir /s /q "%RACINE%.venv"
 
 :creer_venv
@@ -84,19 +84,28 @@ exit /b 0
 
 :trouver_python
 set "LANCEUR="
-py -3 -c "import sys; raise SystemExit(0 if (3, 10) <= sys.version_info[:2] <= (3, 12) else 1)" >> "%LOG%" 2>&1
-if not errorlevel 1 set "LANCEUR=py -3"
+call :essayer "py -3.12"
 if defined LANCEUR goto python_ok
-python -c "import sys; raise SystemExit(0 if (3, 10) <= sys.version_info[:2] <= (3, 12) else 1)" >> "%LOG%" 2>&1
-if not errorlevel 1 set "LANCEUR=python"
+call :essayer "py -3.11"
 if defined LANCEUR goto python_ok
-call :dire "Python 3.10, 3.11 ou 3.12 est introuvable."
-call :dire "Installez Python depuis https://www.python.org/downloads/ et cochez Add python.exe to PATH."
-call :dire "Le lanceur py -3 ou la commande python doit ensuite repondre avec une version 3.10 a 3.12."
+call :essayer "py -3.13"
+if defined LANCEUR goto python_ok
+call :essayer "py -3.10"
+if defined LANCEUR goto python_ok
+call :essayer "python"
+if defined LANCEUR goto python_ok
+call :dire "Aucune version compatible de Python n'a ete trouvee."
+call :dire "Installez Python 3.12 : https://www.python.org/downloads/release/python-31210/"
+call :dire "Cochez Add python.exe to PATH. Versions acceptees : 3.10 a 3.14."
 exit /b 1
 :python_ok
 call :dire "Python detecte avec : %LANCEUR%"
 %LANCEUR% -c "import sys; print(sys.version)" >> "%LOG%" 2>&1
+exit /b 0
+
+:essayer
+%~1 -c "import sys; raise SystemExit(0 if (3, 10) <= sys.version_info[:2] <= (3, 14) else 1)" >> "%LOG%" 2>&1
+if not errorlevel 1 set "LANCEUR=%~1"
 exit /b 0
 
 :dire

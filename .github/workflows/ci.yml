@@ -73,6 +73,31 @@ jobs:
           }
           if (-not (Test-Path "frontend\compile\index.html")) { throw "dashboard précompilé absent" }
           if (Test-Path "frontend\dist\index.html") { throw "setup.bat a compilé le dashboard alors que Node devait être absent" }
+          $version = & .\.venv\Scripts\python.exe -c "import sys; print(f'{sys.version_info.major}.{sys.version_info.minor}')"
+          if ($version -ne "3.12") { throw "setup.bat n'a pas retenu Python 3.12 : $version" }
+
+      - name: Réinstaller avec seulement python, sans le lanceur py
+        shell: powershell
+        working-directory: C:\video doublons web
+        env:
+          CI: "true"
+          VIDEO_DOUBLONS_SANS_PAUSE: "1"
+        run: |
+          $env:PATH = (($env:PATH -split ';') | Where-Object { $_ -and ($_ -notmatch 'nodejs|npm') }) -join ';'
+          $shim = Join-Path (Get-Location) ".nopy"
+          New-Item -ItemType Directory -Force -Path $shim | Out-Null
+          Set-Content -Path (Join-Path $shim "py.bat") -Value "@echo off`r`nexit /b 1" -Encoding ascii
+          $env:PATH = "$shim;$env:PATH"
+          Remove-Item -Recurse -Force .venv
+          cmd /c setup.bat
+          if ($LASTEXITCODE -ne 0) {
+            if (Test-Path setup.log) { Get-Content setup.log }
+            exit $LASTEXITCODE
+          }
+          $log = Get-Content setup.log -Raw
+          if ($log -notmatch "Python detecte avec : python") { throw "setup.bat n'a pas utilisé python seul" }
+          $version = & .\.venv\Scripts\python.exe -c "import sys; print(f'{sys.version_info.major}.{sys.version_info.minor}')"
+          if ($version -ne "3.12") { throw "le cas python seul n'a pas retenu Python 3.12 : $version" }
 
       - name: Lancer run.bat et vérifier le dashboard
         shell: powershell
