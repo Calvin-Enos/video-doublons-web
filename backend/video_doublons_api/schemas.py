@@ -15,14 +15,14 @@ class CheminLisible(BaseModel):
 
 class DemandeAnalyse(BaseModel):
     dossier: str = Field(description="Dossier à analyser, sous une racine autorisée")
-    ssd: bool = Field(default=False, description="Mode SSD : gros fichiers lus en parallèle")
+    ssd: bool = Field(default=False, description="Ignoré : le parallélisme est choisi automatiquement")
 
 
 class DemandeComparaison(BaseModel):
     dossier_a: str = Field(description="Dossier A, référence, jamais modifié")
     dossier_b: str = Field(description="Dossier B, contrôlé par rapport à A")
     internes: bool = Field(default=False, description="Chercher aussi les doublons internes à A et à B")
-    ssd: bool = Field(default=False, description="Mode SSD")
+    ssd: bool = Field(default=False, description="Ignoré : le parallélisme est choisi automatiquement")
 
 
 class DemandeRangement(BaseModel):

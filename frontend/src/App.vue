@@ -37,11 +37,11 @@ const dossier = ref("");
 const dossierA = ref("");
 const dossierB = ref("");
 const internes = ref(false);
-const ssd = ref(false);
+const filtreStatut = ref("tous");
 const jobId = ref("");
 const statut = ref("");
 const chargement = ref(false);
-const progression = ref<{ etape: string; actuel: number; total: number; fichier: string; pourcent: number } | null>(null);
+const progression = ref<{ etape: string; actuel: number; total: number; fichier: string; pourcent: number; reste_secondes?: number } | null>(null);
 const resultat = ref<any>(null);
 const derniere = ref<any>(null);
 const vue = ref<"galerie" | "tableau">("galerie");
@@ -86,7 +86,8 @@ const groupesVisibles = computed(() => {
   const chemins = new Set(lignesVisibles.value.map((l) => l.video.chemin));
   return vueGroupes.value.groupes
     .map((groupe) => ({ ...groupe, lignes: groupe.lignes.filter((l) => chemins.has(l.video.chemin)) }))
-    .filter((groupe) => groupe.lignes.length);
+    .filter((groupe) => groupe.lignes.length)
+    .filter((groupe) => filtreStatut.value === "tous" || (resultat.value?.groupes?.[groupe.numero - 1]?.statut || "À traiter") === filtreStatut.value);
 });
 
 const uniquesVisibles = computed(() =>
@@ -169,8 +170,8 @@ async function lancer() {
     comparaison.value = null;
     chargement.value = true;
     const job = mode.value === "analyse"
-      ? await api.analyser(dossier.value, ssd.value)
-      : await api.comparer(dossierA.value, dossierB.value, internes.value, ssd.value);
+      ? await api.analyser(dossier.value)
+      : await api.comparer(dossierA.value, dossierB.value, internes.value);
     jobId.value = job.id;
     statut.value = job.statut;
     suivre(job.id);
@@ -233,6 +234,18 @@ function ouvrirComparaison(ligne: LigneGroupe, groupeRef: string) {
   comparaison.value = { gauche: autre, droite: ligne, groupeRef };
 }
 
+async function ignorerGroupe(groupe: { numero: number }) {
+  if (!jobId.value || jobId.value === "demo" || !resultat.value?.groupes) return;
+  const cle = resultat.value.groupes[groupe.numero - 1].reference.chemin;
+  resultat.value = await api.ignorer(jobId.value, cle);
+}
+
+async function retirerDuGroupe(groupe: { numero: number }, chemin: string) {
+  if (!jobId.value || jobId.value === "demo" || !resultat.value?.groupes) return;
+  const cle = resultat.value.groupes[groupe.numero - 1].reference.chemin;
+  resultat.value = await api.retirer(jobId.value, cle, chemin);
+}
+
 function exporterRapport() {
   tableau.value?.exporterCsv();
 }
@@ -249,7 +262,13 @@ function meilleure(a: number, b: number, cote: "gauche" | "droite") {
   return cote === "gauche" ? a > b : b > a;
 }
 
-onMounted(chargerConfig);
+onMounted(async () => {
+  await chargerConfig();
+  if (new URLSearchParams(location.search).get("demo") === "1") {
+    resultat.value = await api.demo();
+    jobId.value = "demo";
+  }
+});
 </script>
 
 <template>
@@ -292,19 +311,18 @@ onMounted(chargerConfig);
                   <Button @click="lancer">Comparer</Button>
                 </TabsContent>
               </Tabs>
-              <label class="flex items-center gap-2 text-sm">
-                <Checkbox v-model="ssd" />
-                Mode SSD
-              </label>
-              <p class="text-xs text-muted-foreground">Sur SSD, les gros fichiers sont lus en parallèle. Sur disque dur, laissez cette option décochée.</p>
+              <p class="text-xs text-muted-foreground">Le parallélisme est choisi automatiquement.</p>
               <p v-if="racines.length > 1" class="font-mono text-xs text-foreground">Racines autorisées : {{ racines.map((r) => r.chemin).join(" · ") }}</p>
               <div v-if="chargement || statut === 'en_cours' || statut === 'en_attente'" class="space-y-2">
                 <div class="flex items-center justify-between text-sm">
-                  <span>{{ progression?.etape || "en cours" }} · {{ progression?.actuel || 0 }}/{{ progression?.total || 0 }}</span>
+                  <span>{{ progression?.etape || "en cours" }} · {{ progression?.actuel || 0 }}/{{ progression?.total || 0 }}<template v-if="progression?.reste_secondes"> · reste {{ Math.round(progression.reste_secondes) }} s</template></span>
                   <Button variant="destructive" size="sm" @click="annuler">Annuler</Button>
                 </div>
                 <Progress :model-value="progression?.pourcent || 0" />
                 <p v-if="progression?.fichier" class="truncate font-mono text-sm" :title="progression.fichier">{{ progression.fichier }}</p>
+              <ul v-if="resultat?.illisibles?.length" class="text-sm">
+                <li v-for="err in resultat.illisibles" :key="err.chemin">{{ err.nom || err.chemin }} : {{ err.raison }}</li>
+              </ul>
                 <div class="grid gap-2 md:grid-cols-3">
                   <Skeleton class="h-16" /><Skeleton class="h-16" /><Skeleton class="h-16" />
                 </div>
@@ -346,7 +364,7 @@ onMounted(chargerConfig);
           </Card>
         </section>
         <Card v-if="resultat">
-          <CardHeader class="py-3"><CardTitle class="text-sm text-sky-800 dark:text-sky-200">Par catégorie</CardTitle></CardHeader>
+            <CardHeader class="py-3"><CardTitle class="text-sm text-sky-800 dark:text-sky-200">{{ resultat.groupes_traites || 0 }} / {{ resultat.groupes_total || resultat.stats.nb_groupes }} groupes traités</CardTitle></CardHeader>
           <CardContent><GraphiqueCategories :donnees="resultat.stats.par_categorie" :sombre="sombre" /></CardContent>
         </Card>
 
@@ -386,6 +404,15 @@ onMounted(chargerConfig);
                   <SelectItem value="à vérifier">à vérifier</SelectItem>
                 </SelectContent>
               </Select>
+              <Select v-model="filtreStatut">
+                <SelectTrigger class="w-full sm:w-40" aria-label="Filtrer par statut"><SelectValue placeholder="Tous les statuts" /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="tous">Tous les statuts</SelectItem>
+                  <SelectItem value="À traiter">À traiter</SelectItem>
+                  <SelectItem value="Rangé">Rangé</SelectItem>
+                  <SelectItem value="Ignoré">Ignoré</SelectItem>
+                </SelectContent>
+              </Select>
               <ToggleGroup type="single" :model-value="vue" @update:model-value="(v) => { if (v === 'galerie' || v === 'tableau') vue = v; }">
                 <ToggleGroupItem value="galerie" aria-label="Vue galerie"><LayoutGrid /></ToggleGroupItem>
                 <ToggleGroupItem value="tableau" aria-label="Vue tableau"><Table2 /></ToggleGroupItem>
@@ -403,7 +430,9 @@ onMounted(chargerConfig);
               <CardHeader>
                 <CardTitle class="text-base">
                   Groupe {{ groupe.numero }} · {{ pluriel(groupe.lignes.length, "vidéo") }} · {{ formaterTaille(groupe.recuperable) }} récupérables
+                  · {{ resultat.groupes?.[groupe.numero - 1]?.statut || "À traiter" }}
                 </CardTitle>
+                <Button variant="outline" size="sm" @click="ignorerGroupe(groupe)">Ignorer ce groupe</Button>
               </CardHeader>
               <CardContent class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                 <motion.article
@@ -424,6 +453,7 @@ onMounted(chargerConfig);
                   <div class="mt-2 flex flex-wrap gap-2">
                     <Button variant="outline" size="sm" @click="ouvrirComparaison(ligne, groupe.conserve.chemin)">Comparer</Button>
                     <Button v-if="!ligne.conserve" variant="secondary" size="sm" @click="garderCelleCi(ligne, resultat.groupes[groupe.numero - 1].reference.chemin)">Garder celle-ci</Button>
+                    <Button v-if="!ligne.conserve" variant="ghost" size="sm" @click="retirerDuGroupe(groupe, ligne.video.chemin)">Retirer du groupe</Button>
                   </div>
                 </motion.article>
               </CardContent>
@@ -493,6 +523,11 @@ onMounted(chargerConfig);
               Rien n’est déplacé avant confirmation.
             </DialogDescription>
           </DialogHeader>
+          <ul v-if="apercuPlan?.conflits?.length" class="space-y-2">
+            <li v-for="conflit in apercuPlan.conflits" :key="conflit.source.chemin" class="rounded-lg border px-3 py-2 text-sm">
+              Conflit : {{ conflit.destination_prevue.chemin }} devient {{ conflit.destination.chemin }}
+            </li>
+          </ul>
           <ul v-if="apercuPlan" class="space-y-2">
             <li v-for="garde in apercuPlan.conserves || []" :key="garde.chemin" class="rounded-lg border border-emerald-700 bg-emerald-50 px-3 py-2 text-sm text-emerald-950 dark:bg-emerald-950/40 dark:text-emerald-50">
               Conservé : <span class="font-mono">{{ garde.chemin }}</span>

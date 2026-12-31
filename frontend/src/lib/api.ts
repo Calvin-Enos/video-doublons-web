@@ -41,17 +41,30 @@ async function lire(reponse: Response) {
 export const api = {
   config: () => fetch("/api/config").then(lire),
   sante: () => fetch("/api/sante").then(lire),
-  analyser: (dossier: string, ssd: boolean) =>
+  analyser: (dossier: string) =>
     fetch("/api/analyses", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ dossier, ssd }),
+      body: JSON.stringify({ dossier }),
     }).then(lire),
-  comparer: (dossier_a: string, dossier_b: string, internes: boolean, ssd: boolean) =>
+  comparer: (dossier_a: string, dossier_b: string, internes: boolean) =>
     fetch("/api/comparaisons", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ dossier_a, dossier_b, internes, ssd }),
+      body: JSON.stringify({ dossier_a, dossier_b, internes }),
+    }).then(lire),
+  demo: () => fetch("/api/demo").then(lire),
+  ignorer: (id: string, groupe: string) =>
+    fetch(`/api/jobs/${id}/groupes/ignorer`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ groupe }),
+    }).then(lire),
+  retirer: (id: string, groupe: string, chemin: string) =>
+    fetch(`/api/jobs/${id}/groupes/retirer`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ groupe, chemin }),
     }).then(lire),
   job: (id: string) => fetch(`/api/jobs/${id}`).then(lire),
   annulerJob: (id: string) => fetch(`/api/jobs/${id}/annuler`, { method: "POST" }).then(lire),

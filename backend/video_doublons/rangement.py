@@ -64,14 +64,29 @@ def deplacer_fichier(src: Path, dst: Path) -> None:
     _copier_puis_effacer(src, dst)
 
 
+def destination_prevue(chemin: Path, dossier: Path, destination: Path) -> Path:
+    """Même arborescence relative sous _doublons, sans suffixe."""
+    try:
+        return destination / chemin.resolve().relative_to(dossier.resolve())
+    except ValueError:
+        return destination / chemin.name
+
+
 def destination_libre(chemin: Path, dossier: Path, destination: Path, prises: set) -> Path:
-    base = destination / chemin.relative_to(dossier)
+    base = destination_prevue(chemin, dossier, destination)
     dst, k = base, 2
     while str(dst).lower() in prises or dst.exists():
         dst = base.with_name(f"{base.stem} ({k}){base.suffix}")
         k += 1
     prises.add(str(dst).lower())
     return dst
+
+
+def conflit_destination(chemin: Path, dossier: Path, destination: Path, prises: set) -> str:
+    prevue = destination_prevue(chemin, dossier, destination)
+    if prevue.exists() or str(prevue).lower() in prises:
+        return str(prevue)
+    return ""
 
 
 def _trier_pour_deplacement(choisis: List[Doublon]) -> List[Doublon]:

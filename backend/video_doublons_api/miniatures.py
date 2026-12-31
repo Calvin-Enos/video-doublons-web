@@ -133,6 +133,33 @@ class CacheMedias:
                     progression(faits, total, str(video))
 
 
+def generer_bande(video: Path, dossier_cache: Path, duree: float = 0.0) -> List[Path]:
+    """Trois à cinq images : début, milieu, fin."""
+    racine = Path(dossier_cache) / "bandes"
+    racine.mkdir(parents=True, exist_ok=True)
+    st = video.stat()
+    cle = hashlib.sha256(f"{video.resolve()}|{st.st_size}|{st.st_mtime_ns}".encode()).hexdigest()[:20]
+    dossier = racine / cle
+    dossier.mkdir(parents=True, exist_ok=True)
+    instants = [0.1]
+    if duree > 1:
+        instants = [0.05 * duree, 0.5 * duree, 0.95 * duree]
+        if duree > 8:
+            instants = [0.05 * duree, 0.28 * duree, 0.5 * duree, 0.72 * duree, 0.95 * duree]
+    images = []
+    for i, instant in enumerate(instants):
+        cible = dossier / f"{i}.webp"
+        if not cible.is_file():
+            subprocess.run(
+                ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-ss", f"{instant:.2f}",
+                 "-i", str(video), "-frames:v", "1", "-vf", "scale=160:-2", str(cible)],
+                check=False, capture_output=True,
+            )
+        if cible.is_file():
+            images.append(cible)
+    return images
+
+
 def liens_media(chemin: str) -> Dict[str, object]:
     q = quote(chemin, safe="")
     return {
