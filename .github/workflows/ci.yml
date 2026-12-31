@@ -46,6 +46,12 @@ jobs:
       - name: Construire l'image
         run: docker build -t video-doublons-web .
 
+      - name: Vérifier ffmpeg, ffprobe et la taille
+        run: |
+          docker run --rm --entrypoint ffmpeg video-doublons-web -version
+          docker run --rm --entrypoint ffprobe video-doublons-web -version
+          docker image ls video-doublons-web
+
       - name: Démarrer le service et vérifier la santé
         run: |
           mkdir -p videos/_doublons
