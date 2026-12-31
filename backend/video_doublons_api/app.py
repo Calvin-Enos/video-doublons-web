@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 from pathlib import Path
-from typing import Optional
+from typing import Any, Dict, Optional
 
 import os
 
@@ -16,6 +16,8 @@ from fastapi.staticfiles import StaticFiles
 
 from video_doublons import Moteur
 from video_doublons.constantes import DOSSIER_DOUBLONS
+from video_doublons.decisions import Decisions
+from video_doublons.historique import Historique
 from video_doublons.selection import RangementRefuse
 
 from .apercu import apercu_rangement
@@ -28,7 +30,9 @@ from .chemins import (
 from .config import Config
 from .jobs import Job, MagasinJobs
 from .resultats import (
+    appliquer_decisions,
     enrichir_resultat,
+    meilleure_resolution,
     filtrer_trier_paginer,
     lignes_elements,
     lignes_groupes,
@@ -36,7 +40,8 @@ from .resultats import (
     stats_depuis,
 )
 from .schemas import DemandeAnalyse, DemandeComparaison, DemandeRangement, JobResume, Page, Stats
-from .miniatures import CacheMedias
+from .demo import resultat_demo
+from .miniatures import CacheMedias, generer_bande
 from .streaming import reponse_video
 
 
@@ -45,6 +50,8 @@ def creer_app(config: Optional[Config] = None) -> FastAPI:
     moteur = Moteur(dossier_cache=config.dossier_cache)
     cache_medias = CacheMedias(config.dossier_cache)
     magasin = MagasinJobs(moteur, cache_medias, config.parallele_miniatures)
+    decisions = Decisions(config.dossier_cache)
+    historique = Historique(config.dossier_cache)
 
     app = FastAPI(
         title="Doublons vidéo",
@@ -149,7 +156,13 @@ def creer_app(config: Optional[Config] = None) -> FastAPI:
 
     @app.get("/api/jobs/{job_id}/resultat", summary="Résultat complet", tags=["resultats"])
     def lire_resultat(job_id: str):
-        return enrichir_resultat(resultat_termine(job_ou_404(job_id)))
+        data = enrichir_resultat(resultat_termine(job_ou_404(job_id)))
+        ranges = set()
+        for lot in historique.lister():
+            if not lot.get("annule"):
+                for dep in lot.get("deplacements") or []:
+                    ranges.add(dep.get("source") or "")
+        return appliquer_decisions(data, decisions, ranges)
 
     @app.get("/api/jobs/{job_id}/stats", summary="Statistiques du résultat", tags=["resultats"],
              response_model=Stats)
@@ -243,6 +256,7 @@ def creer_app(config: Optional[Config] = None) -> FastAPI:
             return plan
         journal = moteur.ranger(resultat, chemins=demande.chemins, conserves=demande.conserves)
         job.journal = journal
+        historique.ajouter(journal)
         return {
             "simulation": False,
             "journal": journal.to_dict(),
@@ -327,6 +341,67 @@ def creer_app(config: Optional[Config] = None) -> FastAPI:
             "apercu": meta.get("apercu"),
             "url": f"/api/videos/apercu?chemin={chemin}",
         }
+
+    @app.get("/api/demo", summary="Jeu de démonstration à l'échelle", tags=["resultats"])
+    def demo():
+        return resultat_demo()
+
+    @app.get("/api/derniere-analyse", summary="Dernière analyse enregistrée", tags=["resultats"])
+    def derniere_analyse():
+        fichier = config.dossier_cache / "derniere-analyse.json"
+        if not fichier.is_file():
+            raise HTTPException(status_code=404, detail="aucune analyse enregistrée")
+        return json.loads(fichier.read_text(encoding="utf-8"))
+
+    @app.post("/api/jobs/{job_id}/groupes/ignorer", summary="Ignorer un groupe", tags=["groupes"])
+    def ignorer_groupe(job_id: str, demande: Dict[str, Any]):
+        data = lire_resultat(job_id)
+        decisions.ignorer(data["dossier"]["chemin"], demande["groupe"])
+        return lire_resultat(job_id)
+
+    @app.post("/api/jobs/{job_id}/groupes/retirer", summary="Retirer une vidéo d'un groupe", tags=["groupes"])
+    def retirer_du_groupe(job_id: str, demande: Dict[str, Any]):
+        data = lire_resultat(job_id)
+        decisions.retirer(data["dossier"]["chemin"], demande["groupe"], demande["chemin"])
+        return lire_resultat(job_id)
+
+    @app.post("/api/jobs/{job_id}/groupes/conserver", summary="Choisir l'original d'un groupe", tags=["groupes"])
+    def conserver_original(job_id: str, demande: Dict[str, Any]):
+        data = lire_resultat(job_id)
+        decisions.choisir(data["dossier"]["chemin"], demande["groupe"], demande["chemin"])
+        return lire_resultat(job_id)
+
+    @app.get("/api/jobs/{job_id}/meilleure-resolution", summary="Garder la meilleure résolution", tags=["groupes"])
+    def garder_meilleure(job_id: str):
+        return meilleure_resolution(lire_resultat(job_id))
+
+    @app.get("/api/rangements", summary="Historique des rangements", tags=["rangement"])
+    def lister_rangements():
+        return historique.lister()
+
+    @app.post("/api/rangements/{ident}/annuler", summary="Annuler un lot de rangement", tags=["rangement"])
+    def annuler_lot(ident: str):
+        journal = historique.lire(ident)
+        retour = moteur.annuler(journal)
+        historique.marquer_annule(ident)
+        return retour.to_dict()
+
+    @app.get("/api/videos/bande", summary="Bande de 3 à 5 images", tags=["videos"])
+    def bande_video(chemin: str = Query(description="Chemin absolu de la vidéo")):
+        fichier = fichier_autorise(chemin, config.racines)
+        images = generer_bande(fichier, config.dossier_cache)
+        return {
+            "chemin": chemin_lisible(fichier),
+            "images": [f"/api/videos/bande/image?chemin={chemin}&index={i}" for i, _ in enumerate(images)],
+        }
+
+    @app.get("/api/videos/bande/image", summary="Une image de la bande", tags=["videos"])
+    def bande_image(chemin: str, index: int = 0):
+        fichier = fichier_autorise(chemin, config.racines)
+        images = generer_bande(fichier, config.dossier_cache)
+        if index < 0 or index >= len(images):
+            raise HTTPException(status_code=404, detail="image introuvable")
+        return FileResponse(images[index], media_type="image/webp")
 
     front = Path(os.environ.get("VIDEO_DOUBLONS_FRONT", ""))
     if front.is_dir():

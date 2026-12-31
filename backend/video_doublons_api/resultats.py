@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional, Sequence
 
 from video_doublons.modeles import ResultatAnalyse, ResultatComparaison
+from video_doublons.scores import score_membre
 
 from urllib.parse import quote
 
@@ -20,6 +21,14 @@ def _enrichir_video(video: Dict[str, Any]) -> Dict[str, Any]:
     out["nom"] = video.get("nom") or lisible["nom"]
     out["flux"] = f"/api/videos/flux?chemin={quote(lisible['chemin'], safe='')}"
     out.update(liens_media(lisible["chemin"]))
+    mtime = video.get("mtime") or 0
+    try:
+        from datetime import datetime, timezone
+        secondes = mtime / 1_000_000_000 if mtime > 10_000_000_000 else mtime
+        out["date"] = datetime.fromtimestamp(secondes, timezone.utc).isoformat()
+    except (OSError, OverflowError, ValueError):
+        out["date"] = ""
+    out["bande"] = f"/api/videos/bande?chemin={quote(lisible['chemin'], safe='')}"
     return out
 
 
@@ -71,10 +80,84 @@ def enrichir_resultat(resultat: ResultatAnalyse | ResultatComparaison) -> Dict[s
 
 
 def _enrichir_groupe(groupe: Dict[str, Any]) -> Dict[str, Any]:
+    copies = []
+    for copie in groupe.get("copies") or []:
+        item = _enrichir_doublon(copie)
+        item.update(score_membre(item))
+        copies.append(item)
     return {
         "reference": _enrichir_video(groupe["reference"]),
         "membres": [_enrichir_video(v) for v in groupe.get("membres") or []],
-        "copies": [_enrichir_doublon(c) for c in groupe.get("copies") or []],
+        "copies": copies,
+        "statut": "À traiter",
+        "espace_recuperable": sum(int(c.get("video", {}).get("taille") or 0) for c in copies if c.get("a_ranger")),
+    }
+
+
+def appliquer_decisions(data: Dict[str, Any], decisions, ranges: set[str] | None = None) -> Dict[str, Any]:
+    if data.get("type") != "analyse":
+        return data
+    dossier = data["dossier"]["chemin"] if isinstance(data.get("dossier"), dict) else str(data.get("dossier") or "")
+    ignores = set(decisions.ignores(dossier))
+    choix = decisions.conserves(dossier)
+    ranges = ranges or set()
+    traites = 0
+    for groupe in data.get("groupes") or []:
+        cle = groupe["reference"]["chemin"]
+        retires = set(decisions.retires(dossier, cle))
+        if retires:
+            groupe["membres"] = [m for m in groupe["membres"] if m["chemin"] not in retires]
+            groupe["copies"] = [c for c in groupe["copies"] if c["video"]["chemin"] not in retires]
+        if cle in choix:
+            voulu = choix[cle]
+            membre = next((m for m in groupe["membres"] if m["chemin"] == voulu), None)
+            if membre:
+                groupe["reference"] = membre
+        if cle in ignores:
+            groupe["statut"] = "Ignoré"
+            traites += 1
+        elif groupe["copies"] and all(c["video"]["chemin"] in ranges or not Path_exists(c["video"]["chemin"]) for c in groupe["copies"]):
+            groupe["statut"] = "Rangé"
+            traites += 1
+        else:
+            groupe["statut"] = "À traiter"
+        groupe["espace_recuperable"] = sum(
+            int(c["video"]["taille"]) for c in groupe["copies"] if c.get("a_ranger") and groupe["statut"] == "À traiter"
+        )
+    data["groupes_traites"] = traites
+    data["groupes_total"] = len(data.get("groupes") or [])
+    return data
+
+
+def Path_exists(chemin: str) -> bool:
+    from pathlib import Path
+    return Path(chemin).exists()
+
+
+def meilleure_resolution(data: Dict[str, Any]) -> Dict[str, Any]:
+    touches = []
+    egalites = []
+    for groupe in data.get("groupes") or []:
+        membres = groupe.get("membres") or []
+        if len(membres) < 2:
+            continue
+        classes = sorted(
+            membres,
+            key=lambda v: (-(v.get("largeur", 0) * v.get("hauteur", 0)), -(v.get("duree") or 0),
+                           -(v.get("debit") or 0), -(v.get("taille") or 0), len(v.get("chemin") or ""), v.get("chemin") or ""),
+        )
+        meilleur = classes[0]
+        if meilleur["chemin"] != groupe["reference"]["chemin"]:
+            touches.append({"groupe": groupe["reference"]["chemin"], "conserve": meilleur["chemin"]})
+        tetes = [v for v in classes if v.get("largeur") == meilleur.get("largeur") and v.get("hauteur") == meilleur.get("hauteur")
+                 and v.get("duree") == meilleur.get("duree") and v.get("taille") == meilleur.get("taille")]
+        if len(tetes) > 1:
+            egalites.append({"groupe": groupe["reference"]["chemin"], "chemins": [v["chemin"] for v in tetes]})
+    return {
+        "regle": "définition la plus haute, puis durée la plus longue, puis débit, puis poids, puis chemin le plus court",
+        "groupes_touches": len(touches),
+        "touches": touches,
+        "egalites": egalites,
     }
 
 

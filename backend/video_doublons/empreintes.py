@@ -158,11 +158,7 @@ def empreinte(ctx: Contexte, v: Video) -> str:
 
 
 def lire_et_analyser(ctx: Contexte, v: Video) -> str:
-    if ctx.ssd:
-        debut = time.monotonic()
-        raison = empreinte(ctx, v)
-        v.secondes = time.monotonic() - debut
-        return raison
+    # Un seul mode : les petits fichiers sont lus sous verrou disque, les gros en parallèle.
     with ctx.disque:
         debut = time.monotonic()
         if v.taille > LECTURE_ANTICIPEE_MAX:

@@ -98,19 +98,27 @@ class MagasinJobs:
 
     def _executer_analyse(self, job: Job) -> None:
         self._executer(job, lambda progression: self.moteur.analyser(
-            job.dossier, OptionsAnalyse(ssd=job.ssd), progression, job.annulation))
+            job.dossier, OptionsAnalyse(ssd=False), progression, job.annulation))
 
     def _executer_comparaison(self, job: Job) -> None:
         self._executer(job, lambda progression: self.moteur.comparer_dossiers(
-            job.dossier_a, job.dossier_b, job.internes, OptionsAnalyse(ssd=job.ssd),
+            job.dossier_a, job.dossier_b, job.internes, OptionsAnalyse(ssd=False),
             progression, job.annulation))
 
     def _executer(self, job: Job, travail) -> None:
         job.statut = "en_cours"
         job.publier({"type": "statut", "donnees": {"statut": "en_cours"}})
 
+        debut = __import__("time").monotonic()
+
         def progression(p: Progression) -> None:
-            job.publier({"type": "progression", "donnees": p.to_dict()})
+            donnees = p.to_dict()
+            ecoule = max(__import__("time").monotonic() - debut, 0.001)
+            if p.actuel > 0 and p.total > p.actuel:
+                donnees["reste_secondes"] = round(ecoule / p.actuel * (p.total - p.actuel), 1)
+            else:
+                donnees["reste_secondes"] = 0
+            job.publier({"type": "progression", "donnees": donnees})
 
         try:
             job.resultat = travail(progression)
@@ -125,6 +133,7 @@ class MagasinJobs:
                 return
             job.statut = "termine"
             job.publier({"type": "statut", "donnees": {"statut": "termine"}})
+            self._sauver(job)
         except AnalyseAnnulee:
             job.statut = "annule"
             job.publier({"type": "statut", "donnees": {"statut": "annule"}})
@@ -153,4 +162,14 @@ class MagasinJobs:
             parallele=self.parallele_miniatures,
             progression=progression,
             annule=job.annulation.est_annulee,
+        )
+
+    def _sauver(self, job: Job) -> None:
+        if job.resultat is None:
+            return
+        dossier = self.moteur.dossier_cache
+        dossier.mkdir(parents=True, exist_ok=True)
+        (dossier / "derniere-analyse.json").write_text(
+            __import__("json").dumps({"id": job.id, "resultat": job.resultat.to_dict()}, ensure_ascii=False),
+            encoding="utf-8",
         )
