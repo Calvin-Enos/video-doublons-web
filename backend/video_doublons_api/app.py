@@ -1,0 +1,261 @@
+"""Application FastAPI : jobs, SSE, résultats, streaming, rangement."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from pathlib import Path
+from typing import Optional
+
+from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.responses import StreamingResponse
+
+from video_doublons import Moteur
+from video_doublons.constantes import DOSSIER_DOUBLONS
+
+from .apercu import apercu_rangement
+from .chemins import (
+    chemin_lisible,
+    dossier_autorise,
+    fichier_autorise,
+    verifier_ecriture_doublons,
+)
+from .config import Config
+from .jobs import Job, MagasinJobs
+from .resultats import (
+    enrichir_resultat,
+    filtrer_trier_paginer,
+    lignes_elements,
+    lignes_groupes,
+    lignes_videos,
+    stats_depuis,
+)
+from .schemas import DemandeAnalyse, DemandeComparaison, DemandeRangement, JobResume, Page, Stats
+from .streaming import reponse_video
+
+
+def creer_app(config: Optional[Config] = None) -> FastAPI:
+    config = config or Config.depuis_env()
+    moteur = Moteur(dossier_cache=config.dossier_cache)
+    magasin = MagasinJobs(moteur)
+
+    app = FastAPI(
+        title="Doublons vidéo",
+        description=(
+            "API de détection, consultation et rangement des vidéos en double. "
+            "Les analyses tournent en tâche de fond. Les chemins renvoyés sont toujours "
+            "absolus, avec le dossier parent et le nom de fichier séparés."
+        ),
+        version="0.2.0",
+    )
+    app.state.config = config
+    app.state.moteur = moteur
+    app.state.magasin = magasin
+
+    def job_ou_404(job_id: str) -> Job:
+        job = magasin.obtenir(job_id)
+        if job is None:
+            raise HTTPException(status_code=404, detail="job introuvable")
+        return job
+
+    def resultat_termine(job: Job):
+        if job.statut != "termine" or job.resultat is None:
+            raise HTTPException(status_code=409, detail=f"résultat indisponible (statut : {job.statut})")
+        return job.resultat
+
+    @app.get("/api/sante", summary="État du service", tags=["service"])
+    def sante():
+        return {
+            "statut": "ok",
+            "outils": moteur.outils(),
+            "cache": moteur.etat_cache(),
+            "racines": [str(r) for r in config.racines],
+        }
+
+    @app.get("/api/config", summary="Configuration visible", tags=["service"])
+    def lire_config():
+        return {
+            "racines": [chemin_lisible(r) for r in config.racines],
+            "cache": chemin_lisible(config.dossier_cache),
+            "dossier_doublons": DOSSIER_DOUBLONS,
+        }
+
+    @app.post("/api/analyses", summary="Lancer une analyse", tags=["jobs"], response_model=JobResume)
+    def lancer_analyse(demande: DemandeAnalyse):
+        dossier = dossier_autorise(demande.dossier, config.racines)
+        job = magasin.creer_analyse(str(dossier), demande.ssd)
+        return job.resume()
+
+    @app.post("/api/comparaisons", summary="Lancer une comparaison A/B", tags=["jobs"],
+              response_model=JobResume)
+    def lancer_comparaison(demande: DemandeComparaison):
+        dossier_a = dossier_autorise(demande.dossier_a, config.racines)
+        dossier_b = dossier_autorise(demande.dossier_b, config.racines)
+        if dossier_a == dossier_b:
+            raise HTTPException(status_code=400, detail="les deux chemins désignent le même dossier")
+        job = magasin.creer_comparaison(str(dossier_a), str(dossier_b), demande.internes, demande.ssd)
+        return job.resume()
+
+    @app.get("/api/jobs", summary="Lister les jobs", tags=["jobs"])
+    def lister_jobs():
+        return [j.resume() for j in magasin.lister()]
+
+    @app.get("/api/jobs/{job_id}", summary="Statut d'un job", tags=["jobs"], response_model=JobResume)
+    def lire_job(job_id: str):
+        return job_ou_404(job_id).resume()
+
+    @app.post("/api/jobs/{job_id}/annuler", summary="Annuler un job en cours", tags=["jobs"],
+              response_model=JobResume)
+    def annuler_job(job_id: str):
+        job = job_ou_404(job_id)
+        magasin.annuler(job)
+        return job.resume()
+
+    @app.get("/api/jobs/{job_id}/evenements", summary="Progression en direct (SSE)", tags=["jobs"])
+    async def evenements(job_id: str):
+        job = job_ou_404(job_id)
+
+        async def flux():
+            index = 0
+            while True:
+                lot = job.evenements[index:]
+                index = len(job.evenements)
+                statut = job.statut
+                for evenement in lot:
+                    yield f"event: {evenement['type']}\ndata: {json.dumps(evenement['donnees'], ensure_ascii=False)}\n\n"
+                if statut not in ("en_attente", "en_cours") and index >= len(job.evenements):
+                    yield f"event: fin\ndata: {json.dumps({'statut': statut}, ensure_ascii=False)}\n\n"
+                    break
+                await asyncio.sleep(0.05)
+
+        return StreamingResponse(flux(), media_type="text/event-stream", headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+        })
+
+    @app.get("/api/jobs/{job_id}/resultat", summary="Résultat complet", tags=["resultats"])
+    def lire_resultat(job_id: str):
+        return enrichir_resultat(resultat_termine(job_ou_404(job_id)))
+
+    @app.get("/api/jobs/{job_id}/stats", summary="Statistiques du résultat", tags=["resultats"],
+             response_model=Stats)
+    def lire_stats(job_id: str):
+        return stats_depuis(resultat_termine(job_ou_404(job_id)))
+
+    @app.get("/api/jobs/{job_id}/videos", summary="Vidéos paginées", tags=["resultats"],
+             response_model=Page)
+    def lister_videos(
+        job_id: str,
+        recherche: Optional[str] = Query(default=None, description="Filtre sur le chemin ou le nom"),
+        tri: str = Query(default="nom"),
+        ordre: str = Query(default="asc"),
+        page: int = Query(default=1, ge=1),
+        taille: int = Query(default=50, ge=1, le=500),
+    ):
+        data = enrichir_resultat(resultat_termine(job_ou_404(job_id)))
+        return filtrer_trier_paginer(lignes_videos(data), recherche=recherche, tri=tri,
+                                     ordre=ordre, page=page, taille=taille)
+
+    @app.get("/api/jobs/{job_id}/groupes", summary="Groupes paginés", tags=["resultats"],
+             response_model=Page)
+    def lister_groupes(
+        job_id: str,
+        recherche: Optional[str] = Query(default=None),
+        tri: str = Query(default="nom"),
+        ordre: str = Query(default="asc"),
+        page: int = Query(default=1, ge=1),
+        taille: int = Query(default=50, ge=1, le=500),
+    ):
+        data = enrichir_resultat(resultat_termine(job_ou_404(job_id)))
+        groupes = []
+        for g in lignes_groupes(data):
+            groupes.append({
+                **g,
+                "chemin": g["reference"]["chemin"],
+                "nom": g["reference"]["nom"],
+                "dossier": g["reference"]["dossier"],
+                "taille": sum(m.get("taille") or 0 for m in g.get("membres") or []),
+            })
+        return filtrer_trier_paginer(groupes, recherche=recherche, tri=tri, ordre=ordre,
+                                     page=page, taille=taille)
+
+    @app.get("/api/jobs/{job_id}/elements", summary="Doublons, extraits et paires à vérifier",
+             tags=["resultats"], response_model=Page)
+    def lister_elements(
+        job_id: str,
+        recherche: Optional[str] = Query(default=None),
+        categorie: Optional[str] = Query(default=None, description="copie exacte, doublon, peut-être coupée, extrait"),
+        a_ranger: Optional[bool] = Query(default=None),
+        tri: str = Query(default="nom"),
+        ordre: str = Query(default="asc"),
+        page: int = Query(default=1, ge=1),
+        taille: int = Query(default=50, ge=1, le=500),
+    ):
+        data = enrichir_resultat(resultat_termine(job_ou_404(job_id)))
+        return filtrer_trier_paginer(
+            lignes_elements(data), recherche=recherche, categorie=categorie, a_ranger=a_ranger,
+            tri=tri, ordre=ordre, page=page, taille=taille)
+
+    @app.get("/api/jobs/{job_id}/rangement/apercu", summary="Aperçu du rangement (simulation)",
+             tags=["rangement"])
+    def apercu(job_id: str):
+        resultat = resultat_termine(job_ou_404(job_id))
+        plan = apercu_rangement(resultat)
+        verifier_ecriture_doublons(Path(plan["destination"]["chemin"]), config.racines)
+        return plan
+
+    @app.post("/api/jobs/{job_id}/ranger", summary="Ranger les doublons dans _doublons",
+              tags=["rangement"])
+    def ranger(job_id: str, demande: DemandeRangement):
+        job = job_ou_404(job_id)
+        resultat = resultat_termine(job)
+        plan = apercu_rangement(resultat)
+        verifier_ecriture_doublons(Path(plan["destination"]["chemin"]), config.racines)
+        if not demande.confirmer:
+            return plan
+        journal = moteur.ranger(resultat)
+        job.journal = journal
+        return {
+            "simulation": False,
+            "journal": journal.to_dict(),
+            "deplacements": [
+                {
+                    "source": chemin_lisible(d.source),
+                    "destination": chemin_lisible(d.destination),
+                    "taille": d.taille,
+                    "categorie": d.categorie,
+                }
+                for d in journal.deplacements
+            ],
+        }
+
+    @app.post("/api/jobs/{job_id}/rangement/annuler", summary="Annuler le dernier rangement",
+              tags=["rangement"])
+    def annuler_rangement(job_id: str):
+        job = job_ou_404(job_id)
+        if job.journal is None:
+            raise HTTPException(status_code=409, detail="aucun rangement à annuler")
+        retour = moteur.annuler(job.journal)
+        job.journal = None
+        return {
+            "journal": retour.to_dict(),
+            "deplacements": [
+                {
+                    "source": chemin_lisible(d.source),
+                    "destination": chemin_lisible(d.destination),
+                    "taille": d.taille,
+                    "categorie": d.categorie,
+                }
+                for d in retour.deplacements
+            ],
+        }
+
+    @app.get("/api/videos/flux", summary="Lire une vidéo (HTTP Range)", tags=["videos"])
+    def flux_video(request: Request, chemin: str = Query(description="Chemin absolu de la vidéo")):
+        fichier = fichier_autorise(chemin, config.racines)
+        return reponse_video(fichier, request)
+
+    return app
+
+
+app = creer_app()
