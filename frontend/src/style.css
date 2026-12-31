@@ -7,6 +7,7 @@
 @import "tw-animate-css";
 @import "shadcn-vue/tailwind.css";
 @import "vue-sonner/style.css";
+@import "./styles/tokens.css";
 
 @custom-variant dark (&:where(.dark, .dark *));
 
@@ -93,6 +94,22 @@ html, body, #app {
   min-height: 100%;
   background: var(--fond);
   color: var(--texte);
+  font-size: var(--texte-14);
+}
+
+.sur-titre {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: var(--texte-12);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink);
+}
+
+.dark .sur-titre { color: var(--ivory); }
+
+.chemin-mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: var(--texte-14);
 }
 
 body {

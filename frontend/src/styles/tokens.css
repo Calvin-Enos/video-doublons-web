@@ -1,0 +1,40 @@
+:root {
+  --amber: #e8962e;
+  --apricot: #f6b98a;
+  --ivory: #f7f1e6;
+  --ink: #1e1a17;
+  --badge-doublon: #c2410c;
+  --badge-doublon-texte: #f7f1e6;
+  --badge-doublon-bordure: #1e1a17;
+  --badge-conserve: #14532d;
+  --badge-conserve-texte: #f7f1e6;
+  --badge-coupe: #f6e27a;
+  --badge-coupe-texte: #1e1a17;
+  --badge-exacte: #7f1d1d;
+  --badge-exacte-texte: #f7f1e6;
+  --texte-12: 12px;
+  --texte-14: 14px;
+  --texte-16: 16px;
+  --texte-20: 20px;
+  --texte-28: 28px;
+  --graisse-normale: 400;
+  --graisse-forte: 650;
+  --rayon-controle: 4px;
+  --rayon-carte: 8px;
+  --rayon-pilule: 999px;
+  --espace: 4px;
+  --hauteur-controle: 36px;
+  --hauteur-controle-sm: 32px;
+  --fond: var(--ivory);
+  --carte: var(--ivory);
+  --texte: var(--ink);
+  --trait: var(--ink);
+}
+
+.dark {
+  --fond: #1e1a17;
+  --carte: #1e1a17;
+  --texte: #f7f1e6;
+  --trait: #f6b98a;
+  --badge-doublon-bordure: #f7f1e6;
+}

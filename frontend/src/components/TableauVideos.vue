@@ -125,6 +125,8 @@ const table = useVueTable({
 
 const colonnesMasquables = computed(() => table.getAllLeafColumns().filter((c) => c.getCanHide()));
 const nbSelection = computed(() => table.getSelectedRowModel().rows.length);
+const debutPage = computed(() => props.lignes.length ? table.getState().pagination.pageIndex * table.getState().pagination.pageSize + 1 : 0);
+const finPage = computed(() => Math.min(props.lignes.length, (table.getState().pagination.pageIndex + 1) * table.getState().pagination.pageSize));
 
 function exporterCsv() {
   const lignes = table.getRowModel().rows.map((r) => r.original);
@@ -173,7 +175,7 @@ defineExpose({ exporterCsv });
 
     <div class="overflow-x-auto rounded-xl border">
       <table class="w-full text-left text-sm">
-        <thead class="bg-muted/60">
+        <thead class="bg-[var(--ink)] text-[var(--ivory)]">
           <tr v-for="groupe in table.getHeaderGroups()" :key="groupe.id">
             <th v-for="entete in groupe.headers" :key="entete.id" class="px-3 py-2 font-medium">
               <button
@@ -203,7 +205,7 @@ defineExpose({ exporterCsv });
       </table>
     </div>
     <div class="flex items-center justify-between text-sm">
-      <span>{{ pluriel(props.lignes.length, "ligne") }}</span>
+      <span>{{ debutPage }}–{{ finPage }} sur {{ props.lignes.length }}</span>
       <div class="flex gap-2">
         <Button variant="outline" size="sm" :disabled="!table.getCanPreviousPage()" @click="table.previousPage()">Précédent</Button>
         <Button variant="outline" size="sm" :disabled="!table.getCanNextPage()" @click="table.nextPage()">Suivant</Button>
