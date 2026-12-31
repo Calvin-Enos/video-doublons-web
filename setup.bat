@@ -20,7 +20,7 @@ rmdir /s /q "%RACINE%.venv"
 
 :creer_venv
 call :dire "Creation de l'environnement Python"
-%LANCEUR% -m venv "%RACINE%.venv" >> "%LOG%" 2>&1
+call %LANCEUR% -m venv "%RACINE%.venv" >> "%LOG%" 2>&1
 if errorlevel 1 (
   call :dire "Impossible de creer .venv. Voir setup.log."
   goto echec
@@ -84,15 +84,20 @@ exit /b 0
 
 :trouver_python
 set "LANCEUR="
-call :essayer "py -3.12"
+call py -3.12 -c "import sys; raise SystemExit(0 if (3, 10) <= sys.version_info[:2] <= (3, 14) else 1)" >> "%LOG%" 2>&1
+if not errorlevel 1 set "LANCEUR=py -3.12"
 if defined LANCEUR goto python_ok
-call :essayer "py -3.11"
+call py -3.11 -c "import sys; raise SystemExit(0 if (3, 10) <= sys.version_info[:2] <= (3, 14) else 1)" >> "%LOG%" 2>&1
+if not errorlevel 1 set "LANCEUR=py -3.11"
 if defined LANCEUR goto python_ok
-call :essayer "py -3.13"
+call py -3.13 -c "import sys; raise SystemExit(0 if (3, 10) <= sys.version_info[:2] <= (3, 14) else 1)" >> "%LOG%" 2>&1
+if not errorlevel 1 set "LANCEUR=py -3.13"
 if defined LANCEUR goto python_ok
-call :essayer "py -3.10"
+call py -3.10 -c "import sys; raise SystemExit(0 if (3, 10) <= sys.version_info[:2] <= (3, 14) else 1)" >> "%LOG%" 2>&1
+if not errorlevel 1 set "LANCEUR=py -3.10"
 if defined LANCEUR goto python_ok
-call :essayer "python"
+call python -c "import sys; raise SystemExit(0 if (3, 10) <= sys.version_info[:2] <= (3, 14) else 1)" >> "%LOG%" 2>&1
+if not errorlevel 1 set "LANCEUR=python"
 if defined LANCEUR goto python_ok
 call :dire "Aucune version compatible de Python n'a ete trouvee."
 call :dire "Installez Python 3.12 : https://www.python.org/downloads/release/python-31210/"
@@ -100,12 +105,7 @@ call :dire "Cochez Add python.exe to PATH. Versions acceptees : 3.10 a 3.14."
 exit /b 1
 :python_ok
 call :dire "Python detecte avec : %LANCEUR%"
-%LANCEUR% -c "import sys; print(sys.version)" >> "%LOG%" 2>&1
-exit /b 0
-
-:essayer
-%~1 -c "import sys; raise SystemExit(0 if (3, 10) <= sys.version_info[:2] <= (3, 14) else 1)" >> "%LOG%" 2>&1
-if not errorlevel 1 set "LANCEUR=%~1"
+call %LANCEUR% -c "import sys; print(sys.version)" >> "%LOG%" 2>&1
 exit /b 0
 
 :dire
