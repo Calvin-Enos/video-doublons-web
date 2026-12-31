@@ -191,7 +191,7 @@ Dans Docker, `VIDEO_DOUBLONS_RACINES` vaut `/videos`. L’API refuse tout chemin
 
 **Le rangement Docker sous Windows.** Ne pas régler `PUID`/`PGID` pour un dossier Windows. Si `chown` est refusé sur le montage, le journal du conteneur l’indique et le service continue.
 
-**`ffmpeg` introuvable hors Docker.** Installer ffmpeg, puis rouvrir le terminal.
+**`ffmpeg` introuvable hors Docker.** Le dashboard démarre quand même. Installer ffmpeg, puis rouvrir le terminal pour analyser et générer les miniatures.
 
 **Le dashboard est vide.** Vérifier la racine : `VIDEO_DOUBLONS_RACINES` sans Docker, `VIDEO_DOUBLONS_VIDEOS` avec Docker.
 

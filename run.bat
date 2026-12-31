@@ -37,6 +37,8 @@ if not defined VIDEO_DOUBLONS_PORT set "VIDEO_DOUBLONS_PORT=8000"
 if not exist "%VIDEO_DOUBLONS_RACINES%" mkdir "%VIDEO_DOUBLONS_RACINES%"
 if not exist "%VIDEO_DOUBLONS_CACHE%" mkdir "%VIDEO_DOUBLONS_CACHE%"
 
+where ffmpeg >nul 2>&1
+if errorlevel 1 echo ffmpeg est introuvable. Le dashboard demarre, mais l'analyse et les miniatures demandent ffmpeg.
 echo Dashboard : http://%VIDEO_DOUBLONS_HOTE%:%VIDEO_DOUBLONS_PORT%
 echo Le port 8000 est celui du lancement sans Docker. Docker utilise le port 8080.
 "%PY%" -m video_doublons_api
