@@ -9,6 +9,7 @@ const props = defineProps<{
   chemin: string;
   dossier: string;
   nom: string;
+  affiche?: string;
 }>();
 
 async function copier() {
@@ -21,8 +22,8 @@ async function copier() {
   <Tooltip>
     <TooltipTrigger as-child>
       <div class="flex min-w-0 items-center gap-1">
-        <p class="min-w-0 truncate font-mono text-sm font-medium text-[var(--ink)]" :title="chemin">
-          {{ tronquerMilieu(chemin, 72) }}
+        <p class="min-w-0 truncate font-mono text-sm font-medium text-[var(--texte-surface)]" :title="chemin">
+          {{ affiche || tronquerMilieu(chemin, 72) }}
         </p>
         <Button type="button" variant="ghost" size="icon-xs" :aria-label="`Copier ${chemin}`" @click.stop="copier">
           <Copy />

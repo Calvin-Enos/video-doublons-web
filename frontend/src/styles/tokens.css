@@ -29,12 +29,22 @@
   --carte: var(--ivory);
   --texte: var(--ink);
   --trait: var(--ink);
+  --surface: var(--ivory);
+  --surface-carte: var(--ivory);
+  --texte-surface: var(--ink);
+  --bordure-surface: var(--ink);
+  --survol: color-mix(in srgb, var(--apricot) 38%, var(--ivory));
 }
 
 .dark {
   --fond: #1e1a17;
-  --carte: #1e1a17;
+  --carte: #2a2521;
   --texte: #f7f1e6;
   --trait: #f6b98a;
   --badge-doublon-bordure: #f7f1e6;
+  --surface: #1e1a17;
+  --surface-carte: #2a2521;
+  --texte-surface: #f7f1e6;
+  --bordure-surface: color-mix(in srgb, #f7f1e6 42%, #1e1a17);
+  --survol: color-mix(in srgb, #e8962e 22%, #2a2521);
 }

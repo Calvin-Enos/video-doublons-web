@@ -107,6 +107,10 @@ L’API refuse tout chemin hors des racines, y compris après résolution d’un
 
 ![Simulation de rangement](docs/captures/dashboard_rangement.png)
 
+![Visite guidée](docs/captures/dashboard_visite.png)
+
+![Aide clavier](docs/captures/dashboard_aide.png)
+
 ![Dashboard sur mobile](docs/captures/dashboard_mobile.png)
 
 Le dashboard permet de :

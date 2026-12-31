@@ -107,6 +107,11 @@ html, body, #app {
 
 .dark .sur-titre { color: var(--ivory); }
 
+.dark .badge-statut {
+  border-color: var(--bordure-surface);
+  color: var(--ivory);
+}
+
 .driver-popover {
   background: var(--ivory);
   color: var(--ink);
