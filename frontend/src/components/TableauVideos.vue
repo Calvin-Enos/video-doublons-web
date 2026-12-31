@@ -166,7 +166,7 @@ const debutPage = computed(() => lignesTable.value.length ? table.getState().pag
 const finPage = computed(() => Math.min(lignesTable.value.length, (table.getState().pagination.pageIndex + 1) * table.getState().pagination.pageSize));
 
 function exporterCsv() {
-  const lignes = table.getRowModel().rows.map((r) => r.original);
+  const lignes = table.getSortedRowModel().rows.map((r) => r.original);
   const entete = ["categorie", "chemin", "reference", "taille", "duree"];
   const corps = lignes.map((l) =>
     [l.categorie, l.video.chemin, l.reference.chemin, l.video.taille, l.video.duree]

@@ -66,6 +66,10 @@ const rangementFait = ref(false);
 const comparaison = ref<{ gauche: LigneGroupe; droite: LigneGroupe; groupeRef: string } | null>(null);
 const tableau = ref<{ exporterCsv: () => void } | null>(null);
 const groupesSimulationReplies = ref<Record<string, boolean>>({});
+const historiqueOuvert = ref(false);
+const lots = ref<any[]>([]);
+const resolutionOuverte = ref(false);
+const apercuResolution = ref<any>(null);
 
 const vueGroupes = computed(() => construireGroupes(resultat.value, conserves.value));
 
@@ -310,6 +314,7 @@ async function confirmerRangement() {
   apercuPlan.value = null;
   rangementFait.value = true;
   resultat.value = await api.resultat(jobId.value);
+  await chargerHistorique();
   memoriser();
   toast.success("Fichiers rangés dans _doublons", {
     action: { label: "Annuler le rangement", onClick: () => { void annulerRangement(); } },
@@ -320,7 +325,94 @@ async function annulerRangement() {
   if (!jobId.value) return;
   await api.annulerRangement(jobId.value);
   rangementFait.value = false;
+  if (jobId.value !== "demo") resultat.value = await api.resultat(jobId.value);
+  await chargerHistorique();
   toast.success("Rangement annulé");
+}
+
+async function chargerHistorique() {
+  try {
+    const liste = await api.rangements();
+    lots.value = [...liste].sort((a, b) => (b.quand || 0) - (a.quand || 0));
+  } catch {
+    lots.value = [];
+  }
+}
+
+async function annulerLot(ident: string) {
+  try {
+    await api.annulerLot(ident);
+    if (jobId.value && jobId.value !== "demo") resultat.value = await api.resultat(jobId.value);
+    await chargerHistorique();
+    toast.success("Lot annulé");
+  } catch (e) {
+    toast.error(e instanceof Error ? e.message : "Annulation impossible");
+  }
+}
+
+function dateLot(quand?: number) {
+  if (!quand) return "—";
+  return formaterDate(new Date(quand * 1000).toISOString());
+}
+
+async function preparerMeilleureResolution() {
+  if (!resultat.value) return;
+  try {
+    if (jobId.value && jobId.value !== "demo") {
+      apercuResolution.value = await api.meilleureResolution(jobId.value);
+    } else {
+      apercuResolution.value = apercuResolutionDemo(resultat.value);
+    }
+    resolutionOuverte.value = true;
+  } catch (e) {
+    toast.error(e instanceof Error ? e.message : "Calcul impossible");
+  }
+}
+
+function apercuResolutionDemo(data: any) {
+  const touches = [];
+  const egalites = [];
+  for (const groupe of data.groupes || []) {
+    const membres = [...(groupe.membres || [])];
+    if (membres.length < 2) continue;
+    membres.sort((a, b) =>
+      (b.largeur * b.hauteur) - (a.largeur * a.hauteur)
+      || (b.duree || 0) - (a.duree || 0)
+      || (b.debit || 0) - (a.debit || 0)
+      || (b.taille || 0) - (a.taille || 0)
+      || (a.chemin || "").length - (b.chemin || "").length
+      || String(a.chemin).localeCompare(String(b.chemin)),
+    );
+    const meilleur = membres[0];
+    if (meilleur.chemin !== groupe.reference.chemin) {
+      touches.push({ groupe: groupe.reference.chemin, conserve: meilleur.chemin });
+    }
+    const tetes = membres.filter((v) => v.largeur === meilleur.largeur && v.hauteur === meilleur.hauteur && v.duree === meilleur.duree && v.taille === meilleur.taille);
+    if (tetes.length > 1) egalites.push({ groupe: groupe.reference.chemin, chemins: tetes.map((v) => v.chemin) });
+  }
+  return {
+    regle: "définition la plus haute, puis durée la plus longue, puis débit, puis poids, puis chemin le plus court",
+    groupes_touches: touches.length,
+    touches,
+    egalites,
+  };
+}
+
+async function confirmerMeilleureResolution() {
+  if (!apercuResolution.value) return;
+  try {
+    for (const touche of apercuResolution.value.touches || []) {
+      conserves.value = { ...conserves.value, [touche.groupe]: touche.conserve };
+      if (jobId.value && jobId.value !== "demo") {
+        resultat.value = await api.conserver(jobId.value, touche.groupe, touche.conserve);
+      }
+    }
+    synchroniserSelection();
+    resolutionOuverte.value = false;
+    toast.success("Originaux choisis selon la meilleure résolution");
+  } catch (e) {
+    toast.error(e instanceof Error ? e.message : "Choix impossible");
+  }
 }
 
 function garderCelleCi(ligne: LigneGroupe, referenceDefaut: string) {
@@ -363,6 +455,7 @@ function meilleure(a: number, b: number, cote: "gauche" | "droite") {
 
 onMounted(async () => {
   await chargerConfig();
+  await chargerHistorique();
   if (new URLSearchParams(location.search).get("demo") === "1") {
     resultat.value = await api.demo();
     jobId.value = "demo";
@@ -533,10 +626,23 @@ function nbSelectionGroupe(groupe: { lignes: LigneGroupe[] }) {
             </div>
             <div class="flex flex-wrap gap-2">
               <Button data-tour="ranger" @click="preparerRangement()">Ranger les doublons ({{ formaterNombre(nbARanger) }})</Button>
+              <Button variant="secondary" @click="preparerMeilleureResolution">Meilleure résolution</Button>
               <Button variant="outline" @click="exporterRapport">Exporter en CSV</Button>
+              <Button variant="outline" @click="historiqueOuvert = !historiqueOuvert">Historique</Button>
               <Button v-if="rangementFait" variant="destructive" @click="annulerRangement">Annuler le rangement</Button>
             </div>
           </div>
+
+          <section v-if="historiqueOuvert" class="border border-[var(--bordure-surface)] bg-[var(--surface-carte)] p-3 text-[var(--texte-surface)]">
+            <p class="sur-titre mb-2">Historique</p>
+            <p v-if="!lots.length" class="text-sm">Aucun rangement.</p>
+            <ul v-else class="space-y-2">
+              <li v-for="lot in lots" :key="lot.id" class="flex flex-wrap items-center justify-between gap-2 border border-[var(--bordure-surface)] px-2 py-1 text-sm">
+                <span>{{ dateLot(lot.quand) }} · {{ formaterNombre((lot.deplacements || []).length) }} fichiers · {{ formaterTaille(lot.octets || 0) }}<template v-if="lot.annule"> · annulé</template></span>
+                <Button v-if="!lot.annule" variant="outline" size="sm" @click="annulerLot(lot.id)">Annuler ce lot</Button>
+              </li>
+            </ul>
+          </section>
 
           <div v-if="vue === 'galerie'" class="grid gap-4 lg:grid-cols-[280px_minmax(0,1fr)]">
             <aside data-tour="groupes" class="max-h-[70vh] min-w-0 overflow-auto border border-[var(--bordure-surface)] bg-[var(--surface-carte)] p-2 text-[var(--texte-surface)]">
@@ -760,6 +866,23 @@ function nbSelectionGroupe(groupe: { lignes: LigneGroupe[] }) {
           <DialogFooter class="mx-0 mb-0">
             <Button variant="outline" @click="dialogueOuvert = false">Annuler</Button>
             <Button @click="confirmerRangement">Confirmer le rangement</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <Dialog v-model:open="resolutionOuverte">
+        <DialogContent class="border border-[var(--bordure-surface)] !bg-[var(--surface-carte)] text-[var(--texte-surface)] shadow-none">
+          <DialogHeader>
+            <DialogTitle>Meilleure résolution</DialogTitle>
+            <DialogDescription>{{ apercuResolution?.regle }}</DialogDescription>
+          </DialogHeader>
+          <p class="text-sm">{{ formaterNombre(apercuResolution?.groupes_touches || 0) }} groupes touchés.</p>
+          <p class="text-sm">{{ formaterNombre(apercuResolution?.egalites?.length || 0) }} égalités.</p>
+          <ul v-if="apercuResolution?.egalites?.length" class="max-h-40 space-y-1 overflow-auto text-sm">
+            <li v-for="egalite in apercuResolution.egalites" :key="egalite.groupe" class="font-mono">{{ egalite.chemins.join(" · ") }}</li>
+          </ul>
+          <DialogFooter>
+            <Button variant="outline" @click="resolutionOuverte = false">Annuler</Button>
+            <Button variant="secondary" @click="confirmerMeilleureResolution">Appliquer</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
