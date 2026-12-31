@@ -114,6 +114,7 @@ const table = useVueTable({
     get rowSelection() { return selection.value; },
   },
   enableRowSelection: true,
+  getRowId: (row) => row.video.chemin,
   onSortingChange: (u) => { tri.value = typeof u === "function" ? u(tri.value) : u; },
   onColumnVisibilityChange: (u) => { visibles.value = typeof u === "function" ? u(visibles.value) : u; },
   onRowSelectionChange: (u) => {
@@ -171,12 +172,12 @@ defineExpose({ exporterCsv });
       </DropdownMenu>
     </div>
 
-    <div v-if="nbSelection" class="sticky bottom-3 z-10 flex items-center justify-between rounded-lg border bg-card px-3 py-2 text-sm shadow-md">
+    <div v-if="nbSelection" class="sticky bottom-3 z-10 flex items-center justify-between border border-[var(--ink)] bg-[var(--ivory)] px-3 py-2 text-sm">
       <span>{{ pluriel(nbSelection, "ligne sélectionnée", "lignes sélectionnées") }}</span>
       <Button size="sm" @click="emit('ranger')">Ranger la sélection</Button>
     </div>
 
-    <div class="overflow-x-auto rounded-xl border">
+    <div class="overflow-x-auto border border-[var(--ink)]">
       <table class="w-full text-left text-sm">
         <thead class="bg-[var(--ink)] text-[var(--ivory)]">
           <tr v-for="groupe in table.getHeaderGroups()" :key="groupe.id">
@@ -198,7 +199,7 @@ defineExpose({ exporterCsv });
           <tr
             v-for="ligne in table.getRowModel().rows"
             :key="ligne.id"
-            class="border-t odd:bg-muted/30 hover:bg-muted/70"
+            class="border-t border-[var(--ink)] odd:bg-[var(--ivory)] hover:bg-[var(--apricot)]"
           >
             <td v-for="cellule in ligne.getVisibleCells()" :key="cellule.id" class="px-3 py-2 align-top">
               <FlexRender :render="cellule.column.columnDef.cell" :props="cellule.getContext()" />

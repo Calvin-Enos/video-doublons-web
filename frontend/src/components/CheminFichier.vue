@@ -21,7 +21,7 @@ async function copier() {
   <Tooltip>
     <TooltipTrigger as-child>
       <div class="flex min-w-0 items-center gap-1">
-        <p class="min-w-0 truncate font-mono text-sm font-medium text-foreground" :title="chemin">
+        <p class="min-w-0 truncate font-mono text-sm font-medium text-[var(--ink)]" :title="chemin">
           {{ tronquerMilieu(chemin, 72) }}
         </p>
         <Button type="button" variant="ghost" size="icon-xs" :aria-label="`Copier ${chemin}`" @click.stop="copier">

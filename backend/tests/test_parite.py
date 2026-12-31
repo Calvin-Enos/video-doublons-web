@@ -58,6 +58,7 @@ def test_parite_categories_avec_outil_console(moteur, tmp_path, sources, monkeyp
     console = _charger_console()
     monkeypatch.setattr(console, "DOSSIER_CACHE", tmp_path / "cache_console")
     monkeypatch.setattr(console, "DOSSIER_RECAP", tmp_path / "recap_console")
+    monkeypatch.setattr(console, "NB_PARALLELE", 1)
     console._identiques.clear()
     console._arret.clear()
 
@@ -74,7 +75,7 @@ def test_parite_categories_avec_outil_console(moteur, tmp_path, sources, monkeyp
     relations_c = console.comparer(videos_c)
     doublons_c = _bilan_console(console, videos_c, relations_c)
 
-    ctx = Contexte(dossier_cache=tmp_path / "cache_web")
+    ctx = Contexte(dossier_cache=tmp_path / "cache_web", parallele=1)
     videos_w, _, _ = moteur.analyser_empreintes(d, ctx)
     relations_w, _ = comparer_web(ctx, videos_w)
     bilan_w = construire_bilan(ctx, videos_w, relations_w)
@@ -82,10 +83,12 @@ def test_parite_categories_avec_outil_console(moteur, tmp_path, sources, monkeyp
     # La console garde la plus légère ; le web garde la meilleure définition.
     # La catégorie d'une copie dépend de la référence, donc on compare la détection,
     # pas le fichier gardé ni le libellé calculé contre cette référence.
-    genres_c = sorted((videos_c[r.a].chemin.name, videos_c[r.b].chemin.name, r.genre, r.note)
-                      for r in relations_c)
-    genres_w = sorted((videos_w[r.a].chemin.name, videos_w[r.b].chemin.name, r.genre, r.note)
-                      for r in relations_w)
+    def paire(videos, relation):
+        noms = tuple(sorted((videos[relation.a].chemin.name, videos[relation.b].chemin.name)))
+        return (*noms, relation.genre, relation.note)
+
+    genres_c = sorted(paire(videos_c, r) for r in relations_c)
+    genres_w = sorted(paire(videos_w, r) for r in relations_w)
     assert genres_c == genres_w
     membres_c = {videos_c[n].chemin.name for g in console.grouper(videos_c, relations_c) for n in g}
     membres_w = {videos_w[n].chemin.name for g in bilan_w["groupes_idx"] for n in g}

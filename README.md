@@ -112,7 +112,7 @@ L’API refuse tout chemin hors des racines, y compris après résolution d’un
 Le dashboard permet de :
 
 - lancer une analyse ou une comparaison A/B, suivre la progression et annuler ;
-- voir les cartes de stats et le graphique par catégorie ;
+- voir les cartes de stats, la barre de catégories et les pilules de filtre ;
 - basculer entre galerie et tableau ;
 - survoler une miniature pour l’aperçu animé ;
 - comparer deux lecteurs côte à côte ;
