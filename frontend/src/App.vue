@@ -12,6 +12,7 @@ import LecteurVideo from "@/components/LecteurVideo.vue";
 import BarreCategories from "@/components/BarreCategories.vue";
 import ComboboxDossier from "@/components/ComboboxDossier.vue";
 import TableauVideos from "@/components/TableauVideos.vue";
+import OngletImport from "@/components/OngletImport.vue";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -36,7 +37,7 @@ import { actionDepuisTouche } from "@/lib/raccourcis";
 const CLE_DERNIERE = "video-doublons-derniere-analyse";
 
 const racines = ref<{ chemin: string; nom: string }[]>([]);
-const mode = ref<"analyse" | "comparaison">("analyse");
+const mode = ref<"analyse" | "comparaison" | "import">("analyse");
 const dossier = ref("");
 const dossierA = ref("");
 const dossierB = ref("");
@@ -249,6 +250,12 @@ function suivre(id: string) {
   });
 }
 
+async function analyserImport(chemin: string) {
+  mode.value = "analyse";
+  dossier.value = chemin;
+  await lancer();
+}
+
 async function lancer() {
   try {
     resultat.value = null;
@@ -428,6 +435,7 @@ function nbSelectionGroupe(groupe: { lignes: LigneGroupe[] }) {
                 <TabsList variant="line">
                   <TabsTrigger value="analyse">Analyser un dossier</TabsTrigger>
                   <TabsTrigger value="comparaison">Comparer A/B</TabsTrigger>
+                  <TabsTrigger value="import">Importer des vidéos</TabsTrigger>
                 </TabsList>
                 <TabsContent value="analyse" class="mt-3 grid gap-2 md:grid-cols-[1fr_auto]">
                   <Input v-model="dossier" class="font-mono" aria-label="Dossier à analyser" />
@@ -440,7 +448,10 @@ function nbSelectionGroupe(groupe: { lignes: LigneGroupe[] }) {
                   <Button @click="lancer">Comparer</Button>
                 </TabsContent>
               </Tabs>
-              <p class="text-xs text-muted-foreground">Le parallélisme est choisi automatiquement.</p>
+              <div v-show="mode === 'import'" class="mt-3">
+                <OngletImport :racines="racines" @analyse="analyserImport" />
+              </div>
+              <p v-if="mode !== 'import'" class="text-xs text-muted-foreground">Le parallélisme est choisi automatiquement.</p>
               <p v-if="racines.length > 1" class="font-mono text-xs text-foreground">Racines autorisées : {{ racines.map((r) => r.chemin).join(" · ") }}</p>
               <div v-if="chargement || statut === 'en_cours' || statut === 'en_attente'" class="space-y-2">
                 <div class="flex items-center justify-between text-sm">

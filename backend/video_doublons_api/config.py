@@ -24,6 +24,10 @@ class Config:
     racines: List[Path] = field(default_factory=list)
     dossier_cache: Path = field(default_factory=dossier_cache_defaut)
     parallele_miniatures: int = 2
+    import_taille_max: int = 8 * 1024 ** 3
+    import_dossier: str = "imports"
+    import_timeout: float = 60
+    import_redirections: int = 3
 
     @classmethod
     def depuis_env(cls) -> "Config":
@@ -34,10 +38,26 @@ class Config:
             nb = max(1, int(parallele))
         except ValueError:
             nb = 2
+        try:
+            taille = max(1, int(os.environ.get("VIDEO_DOUBLONS_IMPORT_TAILLE_MAX", str(8 * 1024 ** 3))))
+        except ValueError:
+            taille = 8 * 1024 ** 3
+        try:
+            timeout = max(1.0, float(os.environ.get("VIDEO_DOUBLONS_IMPORT_TIMEOUT", "60")))
+        except ValueError:
+            timeout = 60
+        try:
+            redirs = max(0, int(os.environ.get("VIDEO_DOUBLONS_IMPORT_REDIRECTIONS", "3")))
+        except ValueError:
+            redirs = 3
         return cls(
             racines=racines,
             dossier_cache=Path(cache).expanduser() if cache else dossier_cache_defaut(),
             parallele_miniatures=nb,
+            import_taille_max=taille,
+            import_dossier=os.environ.get("VIDEO_DOUBLONS_IMPORT_DOSSIER", "imports") or "imports",
+            import_timeout=timeout,
+            import_redirections=redirs,
         )
 
     @classmethod
@@ -50,4 +70,6 @@ class Config:
             racines=[Path(p).expanduser() for p in (racines or [])],
             dossier_cache=Path(dossier_cache).expanduser() if dossier_cache else dossier_cache_defaut(),
             parallele_miniatures=max(1, parallele_miniatures or 2),
+            import_taille_max=int(os.environ.get("VIDEO_DOUBLONS_IMPORT_TAILLE_MAX", str(8 * 1024 ** 3)) or 8 * 1024 ** 3),
+            import_dossier=os.environ.get("VIDEO_DOUBLONS_IMPORT_DOSSIER", "imports") or "imports",
         )
