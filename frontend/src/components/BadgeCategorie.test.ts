@@ -7,5 +7,6 @@ describe("BadgeCategorie", () => {
     const wrapper = mount(BadgeCategorie, { props: { categorie: "doublon", aRanger: true } });
     expect(wrapper.text()).toContain("doublon");
     expect(wrapper.classes().join(" ")).toContain("rounded");
+    expect(wrapper.classes().join(" ")).toContain("badge-doublon");
   });
 });
